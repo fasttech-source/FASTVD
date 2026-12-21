@@ -1,0 +1,10 @@
+node_modules/
+dist/
+windows/tools/
+android/.gradle/
+android/local.properties
+android/**/build/
+*.keystore
+*.jks
+*.p12
+*.pfx
