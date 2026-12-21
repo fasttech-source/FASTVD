@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; frame-src 'none'">
+<title>FAST Video Downloader</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<section id="startup" aria-labelledby="startupTitle">
+  <div class="startupPanel">
+    <img src="brand.png" alt="" width="60" height="60">
+    <h1 id="startupTitle">FAST Video Downloader</h1>
+    <progress id="startupProgress" max="100" value="15" aria-label="Startup progress" data-aria-i18n="startup.progress"></progress>
+    <p id="startupStatus" role="status" data-i18n="startup.opening">Opening the app…</p>
+  </div>
+</section>
+<div id="application" hidden>
+<header>
+  <img src="brand.png" alt="" width="44" height="44">
+  <h1>FAST <span>Video Downloader</span></h1>
+  <button id="settings" class="icon" title="Settings" data-title-i18n="settings.title" aria-label="Settings" data-aria-i18n="settings.title">⚙</button>
+</header>
+<nav aria-label="Mode" data-aria-i18n="nav.mode">
+  <button id="linkTab" aria-pressed="true" data-i18n="nav.link">Download by link</button>
+  <button id="browseTab" aria-pressed="false" data-i18n="nav.browse">Browse</button>
+</nav>
+<main id="download">
+  <form class="card" id="form">
+    <h2 data-i18n="nav.link">Download by link</h2>
+    <input id="url" type="url" aria-label="Video or playlist link" data-aria-i18n="link.label" placeholder="https://…" data-placeholder-i18n="link.placeholder" autocomplete="off" spellcheck="false" required>
+    <label class="check"><input id="playlist" type="checkbox"> <span data-i18n="link.playlist">Download full playlist</span></label>
+    <div class="options">
+      <label><span data-i18n="format.label">Format</span><select id="format"><option value="mp4" data-i18n="format.mp4">MP4 video</option><option value="best" data-i18n="format.original">Video (original format)</option><option value="mp3" data-i18n="format.mp3">MP3 audio</option></select></label>
+      <label><span data-i18n="quality.label">Video quality</span><select id="quality"><option value="Auto">Auto</option></select></label>
+      <button id="check" type="button" data-icon="reload" aria-label="Reload qualities" data-aria-i18n="quality.reload" title="Reload qualities" data-title-i18n="quality.reload" disabled></button>
+    </div>
+    <div class="actions">
+      <button class="primary" id="start" data-i18n="download.start">Start download</button>
+    </div>
+    <p id="status" hidden><span id="statusMessage" role="status"></span><span id="checkingDots" aria-hidden="true"></span></p>
+  </form>
+  <section class="card">
+    <div class="statusHeader">
+      <h2 data-i18n="download.heading">Downloads</h2>
+      <div class="actions">
+        <button id="openFolder" type="button" data-i18n="download.openFolder">Open download folder</button>
+        <button id="clearHistory" type="button" class="clearHistory" disabled data-i18n="download.clearHistory">Clear history</button>
+      </div>
+    </div>
+    <p id="downloadNotice" role="status" hidden></p>
+    <p id="emptyDownloads" data-i18n="download.empty">No downloads yet.</p>
+    <div id="downloadRows"></div>
+    <template id="downloadTemplate">
+      <article class="downloadEntry">
+        <div class="downloadHeading">
+          <div class="downloadName">
+            <h3 class="fileName"></h3>
+            <p class="downloadDetails"></p>
+          </div>
+          <div class="downloadActions">
+            <button type="button" class="jobToggle" data-icon="pause" aria-label="Pause download" data-aria-i18n="download.pause" title="Pause download" data-title-i18n="download.pause"></button>
+            <button type="button" class="jobCancel" data-icon="cancel" aria-label="Cancel download" data-aria-i18n="download.cancel" title="Cancel download" data-title-i18n="download.cancel"></button>
+            <button type="button" class="jobOpen" hidden data-i18n="download.openFile">Open file</button>
+          </div>
+        </div>
+        <div class="progressRow">
+          <progress max="100" value="0" aria-label="Download progress" data-aria-i18n="download.progress"></progress>
+          <span class="progressPercent">0%</span>
+        </div>
+        <p class="jobStatus"></p>
+      </article>
+    </template>
+  </section>
+</main>
+<main id="browse" hidden>
+  <form id="addressForm" class="toolbar">
+    <button id="back" type="button" aria-label="Back" data-aria-i18n="browse.back">←</button>
+    <button id="forward" type="button" aria-label="Forward" data-aria-i18n="browse.forward">→</button>
+    <button id="home" type="button" aria-label="Google home" data-aria-i18n="browse.home">⌂</button>
+    <input id="address" aria-label="Address or search" data-aria-i18n="browse.address" placeholder="Search or enter an address" data-placeholder-i18n="browse.placeholder" autocomplete="off">
+    <button type="submit" data-i18n="browse.go">Go</button>
+    <button id="use" type="button" class="primary" data-i18n="browse.useLink">Use page link</button>
+  </form>
+  <p id="browserStatus" role="status" hidden></p>
+  <div id="browserSurface" aria-label="Browser page" data-aria-i18n="browse.surface"></div>
+</main>
+<footer>
+  <div id="versionFooter">v2.0.0 · FAST Technologies<sup>©</sup></div>
+  <div class="updateRows">
+    <button id="appUpdate" class="updatePill" type="button" hidden></button>
+    <output id="appUpdateProgress" class="updatePill" aria-live="polite" hidden></output>
+    <p id="appUpdateNotice" class="updateNotice" role="status" hidden></p>
+    <button id="engineUpdate" class="updatePill" type="button" hidden></button>
+    <p id="engineStatus" class="updateNotice" role="status" hidden></p>
+  </div>
+</footer>
+<dialog id="updateDialog" aria-labelledby="updateTitle">
+  <h2 id="updateTitle" data-i18n="update.title">App update</h2>
+  <div class="updateDetails"><p id="updateVersion"></p><p id="updateSize"></p></div>
+  <h3 data-i18n="update.changes">What’s new</h3>
+  <p id="updateNotes" class="updateNotes"></p>
+  <label class="check"><input type="checkbox" id="updateSnooze"><span data-i18n="update.snooze">Don’t show update reminders for 15 days</span></label>
+  <form method="dialog" class="actions">
+    <button value="cancel" data-i18n="update.cancel">Cancel</button>
+    <button value="download" class="primary" data-i18n="update.download">Update</button>
+  </form>
+</dialog>
+<dialog id="confirmCancel" aria-labelledby="cancelTitle">
+  <h2 id="cancelTitle" data-i18n="download.cancelTitle">Cancel download?</h2>
+  <p id="cancelName"></p>
+  <form method="dialog" class="actions">
+    <button value="keep" autofocus data-i18n="download.keep">Keep downloading</button>
+    <button value="cancel" data-i18n="download.cancel">Cancel download</button>
+  </form>
+</dialog>
+<dialog id="preferences">
+  <div class="dialogHeader"><h2 data-i18n="settings.title">Settings</h2><button id="close" class="icon" aria-label="Close settings" data-aria-i18n="settings.close">×</button></div>
+  <label for="folder" data-i18n="settings.folder">Save folder</label>
+  <p id="folder" class="folder"></p>
+  <div class="actions"><button id="choose" data-i18n="settings.chooseFolder">Choose folder</button><button id="defaultFolder" data-i18n="settings.defaultFolder">Use default</button></div>
+  <label class="setting"><span data-i18n="settings.theme">Theme</span><select id="theme"><option value="system" data-i18n="settings.themeSystem">System</option><option value="light" data-i18n="settings.themeLight">Light</option><option value="dark" data-i18n="settings.themeDark">Dark</option></select></label>
+  <label class="check setting blockSetting"><input type="checkbox" id="block"> <span data-i18n="settings.block">Block adult content</span></label>
+  <small data-i18n="settings.blockDescription">Filters known adult sites, enables Google SafeSearch, and skips downloads marked 18+.</small>
+  <section id="backgroundOption" class="setting" hidden>
+    <label class="check"><input type="checkbox" id="background"> <span data-i18n="settings.background">Run downloads in background</span></label>
+    <small id="backgroundStatus" role="status"></small>
+  </section>
+  <label class="setting"><span data-i18n="settings.language">Language</span><select id="language">
+    <option value="en" data-i18n="language.en">English</option>
+    <option value="fr-FR" data-i18n="language.fr">Français</option>
+    <option value="es-ES" data-i18n="language.es">Español (España)</option>
+    <option value="ru-RU" data-i18n="language.ru">Русский</option>
+    <option value="zh-Hans" data-i18n="language.zh">简体中文</option>
+    <option value="fa-AF" data-i18n="language.fa">دری</option>
+    <option value="ps-AF" data-i18n="language.ps">پښتو</option>
+  </select></label>
+  <section class="setting" aria-label="Download diagnostics" data-aria-i18n="log.diagnostics">
+    <div class="logHeader">
+      <label for="downloadLog" data-i18n="log.title">Log</label>
+      <div class="actions">
+        <button id="copyLog" type="button" disabled data-i18n="log.copy">Copy log</button>
+        <button id="clearLog" type="button" disabled data-i18n="log.clear">Clear log</button>
+      </div>
+    </div>
+    <textarea id="downloadLog" readonly rows="6" spellcheck="false"
+      placeholder="Quality checks, download steps, and errors appear here." data-placeholder-i18n="log.placeholder"></textarea>
+    <small id="logStatus" role="status"></small>
+  </section>
+</dialog>
+</div>
+</body>
+</html>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FAST Video Downloader</string>
+    <string name="startup_progress">Opening the app</string>
+</resources>

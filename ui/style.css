@@ -1,0 +1,521 @@
+:root {
+  color-scheme: light;
+  --bg: #f4f6fb;
+  --card: #fff;
+  --text: #17243c;
+  --muted: #566278;
+  --line: #d8e0ed;
+  --field: #f8faff;
+  --brand: #255bd6;
+  --active: #eaf0ff;
+  --accent: #255bd6;
+  --footer: #606b7e;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #101622;
+  --card: #192235;
+  --text: #edf2ff;
+  --muted: #afbad0;
+  --line: #3a4964;
+  --field: #121a2a;
+  --active: #25375c;
+  --accent: #9bbaff;
+  --footer: #aab4c7;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-user-select: none;
+  user-select: none;
+  font:
+    15px/1.5 "Segoe UI",
+    Roboto,
+    system-ui,
+    sans-serif;
+}
+#url,
+#address,
+#downloadLog {
+  -webkit-user-select: text;
+  user-select: text;
+}
+#application {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+#startup {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.startupPanel {
+  width: min(100%, 360px);
+  text-align: center;
+}
+.startupPanel img {
+  display: block;
+  margin: 0 auto 16px;
+}
+.startupPanel progress {
+  margin: 24px 0 10px;
+}
+.startupPanel p {
+  margin: 0;
+  color: var(--muted);
+}
+header,
+nav,
+main {
+  width: min(100% - 40px, 840px);
+  margin-inline: auto;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 0 16px;
+}
+h1 {
+  font-size: 24px;
+  line-height: 1.15;
+  margin: 0;
+  font-weight: 750;
+  letter-spacing: -0.5px;
+}
+h1 span {
+  font-weight: 550;
+}
+header .icon {
+  margin-inline-start: auto;
+}
+.icon {
+  min-width: 42px;
+  font-size: 21px;
+  padding: 3px 9px;
+}
+nav {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+  margin-bottom: 18px;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  min-height: 42px;
+  background: var(--field);
+}
+button {
+  padding: 7px 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover {
+  background: var(--active);
+}
+button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--active);
+  border-color: var(--accent);
+}
+button.primary {
+  background: var(--brand);
+  color: white;
+  border-color: var(--brand);
+}
+button.primary:hover {
+  background: #1c4cb9;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+main {
+  flex: 1;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 12px;
+}
+h2 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+label {
+  display: block;
+  font-weight: 600;
+}
+input:not([type="checkbox"]),
+select {
+  padding: 8px 10px;
+  width: 100%;
+  margin-top: 4px;
+}
+.options {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 12rem) 42px;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+.options label {
+  min-width: 0;
+}
+small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+  font-weight: 500;
+}
+input[type="checkbox"] {
+  min-height: 0;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+.actions,
+.toolbar,
+.dialogHeader {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+progress {
+  width: 100%;
+  height: 10px;
+  display: block;
+  accent-color: var(--brand);
+}
+.progressRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.progressRow progress {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.progressPercent {
+  min-width: 4ch;
+  text-align: right;
+  color: var(--muted);
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+}
+#status,
+#downloadNotice,
+#emptyDownloads,
+.jobStatus {
+  margin: 8px 0 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.statusHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.jobStatus {
+  font-variant-numeric: tabular-nums;
+}
+.statusHeader h2 {
+  margin: 0;
+}
+.clearHistory {
+  color: #861d2f;
+  background: #fff3f4;
+  border-color: #e5bdc4;
+}
+.clearHistory:hover:not(:disabled) {
+  background: #ffe5e9;
+  border-color: #b9707e;
+}
+.downloadEntry {
+  border-top: 1px solid var(--line);
+  padding: 14px 0 10px;
+}
+.downloadEntry:last-child {
+  padding-bottom: 0;
+}
+.downloadHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.downloadName {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fileName {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+.downloadDetails {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: .85rem;
+}
+.downloadActions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+}
+[data-icon] {
+  position: relative;
+  width: 42px;
+  min-height: 42px;
+  padding: 0;
+  color: var(--accent);
+}
+[data-icon]::before,
+[data-icon]::after {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  content: "";
+}
+[data-icon="pause"]::before {
+  width: 11px;
+  height: 14px;
+  border-inline: 3px solid currentColor;
+}
+[data-icon="resume"]::before {
+  width: 0;
+  height: 0;
+  border-block: 7px solid transparent;
+  border-left: 12px solid currentColor;
+  transform: translateX(1px);
+}
+[data-icon="reload"]::before {
+  box-sizing: border-box;
+  width: 17px;
+  height: 17px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  transform: rotate(-20deg);
+}
+[data-icon="reload"]::after {
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translate(5px, -4px);
+}
+[data-icon="cancel"]::before,
+[data-icon="cancel"]::after {
+  width: 16px;
+  height: 2px;
+  background: currentColor;
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+[data-icon="cancel"]::after {
+  transform: rotate(-45deg);
+}
+.jobStatus {
+  font-size: .85rem;
+}
+footer {
+  text-align: center;
+  color: var(--footer);
+  font-size: 11px;
+  font-weight: 400;
+  padding: 10px 12px 14px;
+}
+footer sup {
+  font-size: 9px;
+}
+.updateRows {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 6px auto 0;
+  width: min(100%, 580px);
+}
+.updateRows:has(> :not([hidden])) {
+  margin-top: 8px;
+}
+.updatePill {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 7px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--field);
+  color: var(--accent);
+  font: 600 13px/1.45 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+#appUpdateProgress {
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+}
+.updateNotice {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.updateDetails {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  color: var(--muted);
+}
+.updateDetails p {
+  margin: 0;
+}
+.updateNotes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 35vh;
+  overflow: auto;
+}
+.blockSetting {
+  margin-bottom: 0;
+}
+#url, #address, #downloadLog {
+  direction: ltr;
+  text-align: left;
+}
+#browse {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.toolbar input {
+  flex: 1;
+  min-width: 135px;
+  margin: 0;
+}
+#browserSurface {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  flex: 1;
+  min-height: 88px;
+}
+#browserStatus {
+  margin: 0;
+  color: var(--muted);
+}
+dialog {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  padding: 20px;
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+}
+dialog::backdrop {
+  background: #10182791;
+}
+.dialogHeader {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.dialogHeader h2 {
+  margin: 0;
+}
+.folder {
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  margin: 4px 0 8px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.setting {
+  margin-top: 18px;
+}
+.logHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+#downloadLog {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  resize: vertical;
+  font: 12px/1.5 ui-monospace, Consolas, monospace;
+}
+#logStatus {
+  margin-top: 4px;
+}
+@media (max-width: 540px) {
+  header,
+  nav,
+  main {
+    width: calc(100% - 24px);
+  }
+  header {
+    padding-top: 14px;
+  }
+  h1 {
+    font-size: 19px;
+  }
+  .card {
+    padding: 14px;
+  }
+  .options {
+    gap: 8px;
+  }
+  .options label {
+    font-size: .9rem;
+  }
+  .toolbar button {
+    padding-inline: 9px;
+  }
+  .toolbar #use {
+    flex-basis: 100%;
+  }
+}

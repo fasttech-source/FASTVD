@@ -1,0 +1,309 @@
+package com.fasttech.downloader;
+
+import static com.fasttech.downloader.DownloadController.obj;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+final class AppUpdates {
+    private static final String REPO = "fasttech-source/FASTVD";
+    private static final long SNOOZE_MS = 15L * 24 * 60 * 60 * 1000;
+    private static final Pattern VERSION = Pattern.compile("v?([0-9]{1,4}\\.[0-9]{1,2}\\.[0-9]{1,4})");
+    private static final Pattern NOTES = Pattern.compile("<!--\\s*fastvd-notes\\s*(.*?)\\s*-->", Pattern.DOTALL);
+    private static final Set<String> DOWNLOAD_HOSTS =
+        new HashSet<>(Arrays.asList("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"));
+    private static AppUpdates instance;
+
+    private record Release(String version, long size, String url, String digest, JSONObject notes) {
+        JSONObject display() { return obj("version", version, "size", size, "notes", notes); }
+    }
+
+    private final Context context;
+    private final SharedPreferences prefs;
+    private final File directory;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Set<Consumer<JSONObject>> listeners = new CopyOnWriteArraySet<>();
+    private final String version;
+    private final long versionCode;
+    private volatile Release release;
+    private volatile String state = "idle";
+    private volatile JSONObject event = obj("type", "appUpdate", "state", "idle");
+    private boolean checking;
+
+    static synchronized AppUpdates get(Context context) {
+        if (instance == null) instance = new AppUpdates(context.getApplicationContext());
+        return instance;
+    }
+
+    private AppUpdates(Context context) {
+        this.context = context;
+        prefs = context.getSharedPreferences("fast", Context.MODE_PRIVATE);
+        directory = new File(context.getCacheDir(), "app-updates");
+        try {
+            PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            version = info.versionName;
+            versionCode = info.getLongVersionCode();
+        } catch (PackageManager.NameNotFoundException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    String version() { return version; }
+    JSONObject snapshot() { return event; }
+    boolean installing() { return "installing".equals(state); }
+    void observe(Consumer<JSONObject> listener) { listeners.add(listener); }
+    void unobserve(Consumer<JSONObject> listener) { listeners.remove(listener); }
+
+    private void show(String next, String message, long bytes, long total, long speed) {
+        state = next;
+        Release candidate = release;
+        event = obj("type", "appUpdate", "state", next, "release", candidate == null ? null : candidate.display(),
+            "message", message, "bytes", bytes, "total", total, "speed", speed);
+        for (Consumer<JSONObject> listener : listeners) listener.accept(event);
+    }
+
+    private void show(String next, String message) {
+        show(next, message, 0, 0, 0);
+    }
+
+    static boolean newerVersion(String candidate, String current) {
+        Matcher a = VERSION.matcher(candidate == null ? "" : candidate);
+        Matcher b = VERSION.matcher(current == null ? "" : current);
+        if (!a.matches() || !b.matches()) return false;
+        String[] left = a.group(1).split("\\.");
+        String[] right = b.group(1).split("\\.");
+        for (int i = 0; i < left.length; i++) {
+            int comparison = Integer.compare(Integer.parseInt(left[i]), Integer.parseInt(right[i]));
+            if (comparison != 0) return comparison > 0;
+        }
+        return false;
+    }
+
+    static JSONObject latestRelease(String repository) throws Exception {
+        URL url = new URL("https://api.github.com/repos/" + repository + "/releases/latest");
+        HttpURLConnection connection = connection(url);
+        connection.setRequestProperty("Accept", "application/vnd.github+json");
+        try {
+            int status = connection.getResponseCode();
+            if (status == 404) return new JSONObject();
+            if (status != 200) throw new IOException("GitHub release check returned HTTP " + status);
+            try (InputStream input = connection.getInputStream()) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                for (int amount; (amount = input.read(buffer)) != -1;) {
+                    if (output.size() + amount > 2_000_000) throw new IOException("Release metadata is too large");
+                    output.write(buffer, 0, amount);
+                }
+                return new JSONObject(output.toString(StandardCharsets.UTF_8.name()));
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static HttpURLConnection connection(URL url) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(12000);
+        connection.setReadTimeout(30000);
+        connection.setRequestProperty("User-Agent", "FAST-Video-Downloader");
+        return connection;
+    }
+
+    private static HttpURLConnection openInstaller(String address) throws IOException {
+        URL url = new URL(address);
+        for (int i = 0; i < 6; i++) {
+            if (!"https".equals(url.getProtocol()) || !DOWNLOAD_HOSTS.contains(url.getHost()) || url.getUserInfo() != null) {
+                throw new IOException("Unexpected installer download host");
+            }
+            HttpURLConnection request = connection(url);
+            int status = request.getResponseCode();
+            if (status == 200) return request;
+            String location = request.getHeaderField("Location");
+            request.disconnect();
+            if (!Arrays.asList(301, 302, 303, 307, 308).contains(status) || location == null) {
+                throw new IOException("Installer download returned HTTP " + status);
+            }
+            url = new URL(url, location);
+        }
+        throw new IOException("Too many installer download redirects");
+    }
+
+    private Release select(JSONObject info) throws Exception {
+        String tag = info.optString("tag_name");
+        Matcher matcher = VERSION.matcher(tag);
+        if (!matcher.matches() || !newerVersion(tag, version) || info.optBoolean("draft") || info.optBoolean("prerelease")) return null;
+        String next = matcher.group(1);
+        String name = "FAST-Video-Downloader-" + next + ".apk";
+        JSONArray assets = info.optJSONArray("assets");
+        if (assets == null) return null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.getJSONObject(i);
+            if (!name.equals(asset.optString("name"))) continue;
+            long size = asset.optLong("size");
+            String url = "https://github.com/" + REPO + "/releases/download/" + tag + "/" + name;
+            String digest = asset.optString("digest");
+            if (size <= 0 || size > 2_147_483_648L || !url.equals(asset.optString("browser_download_url"))
+                || !digest.matches("sha256:[0-9a-fA-F]{64}")) return null;
+            String body = info.optString("body");
+            JSONObject notes = new JSONObject();
+            Matcher embedded = NOTES.matcher(body);
+            if (embedded.find() && embedded.group(1).length() <= 50000) {
+                try {
+                    JSONObject supplied = new JSONObject(embedded.group(1));
+                    for (String locale : new String[]{"en", "fr-FR", "es-ES", "ru-RU", "zh-Hans", "fa-AF", "ps-AF"}) {
+                        Object value = supplied.opt(locale);
+                        if (value instanceof String text) notes.put(locale, limit(text));
+                    }
+                } catch (org.json.JSONException ignored) {}
+            }
+            if (notes.optString("en").isEmpty()) notes.put("en", limit(body.replaceAll("(?s)<!--.*?-->", "").trim()));
+            return new Release(next, size, url, digest.substring(7).toLowerCase(Locale.ROOT), notes);
+        }
+        return null;
+    }
+
+    private static String limit(String value) {
+        return value.substring(0, Math.min(value.length(), 3000));
+    }
+
+    synchronized void check() {
+        if (checking || Arrays.asList("preparing", "downloading", "installing").contains(state)) return;
+        checking = true;
+        worker.execute(() -> {
+            try {
+                release = select(latestRelease(REPO));
+                if (release != null && prefs.getLong("updateSnoozedUntil", 0) <= System.currentTimeMillis()) {
+                    show(matches(installer(release), release) ? "ready" : "available", "");
+                } else show("idle", "");
+            } catch (Exception error) {
+                DownloadController.get(context).diagnosticFailure("App update check failed", error);
+            } finally {
+                synchronized (this) { checking = false; }
+            }
+        });
+    }
+
+    synchronized void snooze() {
+        if (!"available".equals(state)) return;
+        prefs.edit().putLong("updateSnoozedUntil", System.currentTimeMillis() + SNOOZE_MS).apply();
+        show("idle", "");
+    }
+
+    private File installer(Release candidate) {
+        return new File(directory, "FAST-Video-Downloader-" + candidate.version + ".apk");
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder text = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) {
+            text.append(Character.forDigit((value & 0xf0) >>> 4, 16)).append(Character.forDigit(value & 0xf, 16));
+        }
+        return text.toString();
+    }
+
+    private boolean matches(File file, Release candidate) {
+        if (file.length() != candidate.size) return false;
+        try (InputStream input = Files.newInputStream(file.toPath())) {
+            MessageDigest hash = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[65536];
+            for (int amount; (amount = input.read(buffer)) != -1;) hash.update(buffer, 0, amount);
+            if (!hex(hash.digest()).equals(candidate.digest)) return false;
+            PackageInfo uploaded = context.getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), 0);
+            return uploaded != null && context.getPackageName().equals(uploaded.packageName)
+                && candidate.version.equals(uploaded.versionName) && uploaded.getLongVersionCode() > versionCode;
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    synchronized void download() {
+        Release candidate = release;
+        if (checking || !"available".equals(state) || candidate == null) return;
+        show("preparing", "");
+        worker.execute(() -> transfer(candidate));
+    }
+
+    private void transfer(Release candidate) {
+        File staged = new File(directory, candidate.version + ".part");
+        HttpURLConnection request = null;
+        try {
+            Files.createDirectories(directory.toPath());
+            request = openInstaller(candidate.url);
+            MessageDigest hash = MessageDigest.getInstance("SHA-256");
+            long start = android.os.SystemClock.elapsedRealtime();
+            long last = start;
+            long bytes = 0;
+            try (InputStream input = request.getInputStream(); FileOutputStream output = new FileOutputStream(staged)) {
+                byte[] buffer = new byte[65536];
+                for (int amount; (amount = input.read(buffer)) != -1;) {
+                    bytes += amount;
+                    if (bytes > candidate.size) throw new IOException("update.invalidFile");
+                    output.write(buffer, 0, amount);
+                    hash.update(buffer, 0, amount);
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (now - last >= 250) {
+                        last = now;
+                        show("downloading", "", bytes, candidate.size, 1000 * bytes / Math.max(1, now - start));
+                    }
+                }
+            }
+            if (bytes != candidate.size || !hex(hash.digest()).equals(candidate.digest)) throw new IOException("update.invalidFile");
+            File target = installer(candidate);
+            Files.move(staged.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            if (!matches(target, candidate)) {
+                target.delete();
+                throw new IOException("update.invalidFile");
+            }
+            show("ready", "");
+        } catch (Exception error) {
+            DownloadController.get(context).diagnosticFailure("App update download failed", error);
+            show("available", "update.invalidFile".equals(error.getMessage()) ? "update.invalidFile" : "update.downloadFailed");
+        } finally {
+            if (request != null) request.disconnect();
+            staged.delete();
+        }
+    }
+
+    synchronized void prepareInstall(Consumer<File> onReady) {
+        Release candidate = release;
+        if (!"ready".equals(state) || candidate == null) return;
+        show("installing", "");
+        worker.execute(() -> {
+            File target = installer(candidate);
+            if (matches(target, candidate)) onReady.accept(target);
+            else show("available", "update.invalidFile");
+        });
+    }
+
+    void installReturned(String message) {
+        if (installing()) show("ready", message);
+    }
+}
