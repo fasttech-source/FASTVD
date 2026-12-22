@@ -50,6 +50,7 @@ import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
 final class DownloadController {
+    static final String DEFAULT_DOWNLOAD_PATH = Environment.DIRECTORY_DOWNLOADS + "/FAST Video Downloader";
     private static final String APARAT_PLUGIN = "fast-aparat/yt_dlp_plugins/extractor/aparat.py";
     private static final String ENGINE_REPOSITORY = "yt-dlp/yt-dlp";
     private static final long QUALITY_TIMEOUT_MS = 45_000;
@@ -1009,7 +1010,7 @@ final class DownloadController {
             ContentValues values = new ContentValues();
             values.put(MediaStore.Downloads.DISPLAY_NAME, name);
             values.put(MediaStore.Downloads.MIME_TYPE, type);
-            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/FAST Video Downloader");
+            values.put(MediaStore.Downloads.RELATIVE_PATH, DEFAULT_DOWNLOAD_PATH);
             values.put(MediaStore.Downloads.IS_PENDING, 1);
             destination = context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
         }

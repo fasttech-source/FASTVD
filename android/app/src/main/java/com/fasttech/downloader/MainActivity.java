@@ -33,13 +33,11 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
-import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -56,7 +54,6 @@ public final class MainActivity extends Activity {
     private static final int CHOOSE_FOLDER = 30;
     private static final int ENABLE_NOTIFICATIONS = 31;
     private static final int ALLOW_APP_UPDATE = 32;
-    private static final int INSTALL_APP_UPDATE = 33;
     private static final int FOLDER_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION |
         Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     private final ExecutorService engineTasks = Executors.newSingleThreadExecutor();
@@ -64,7 +61,7 @@ public final class MainActivity extends Activity {
     private DownloadController downloads;
     private AppUpdates appUpdates;
     private LocaleText localeText;
-    private File pendingInstaller;
+    private boolean awaitingInstallPermission;
     private final Consumer<JSONObject> appUpdateEvents = this::emit;
     private final Consumer<JSONObject> downloadEvents = event -> {
         if ("backgroundPolicy".equals(event.optString("type"))) showBackgroundStatus(event.optString("message"));
@@ -173,7 +170,7 @@ public final class MainActivity extends Activity {
         if (exitDialog != null) exitDialog.dismiss();
         downloads.unobserve(downloadEvents);
         appUpdates.unobserve(appUpdateEvents);
-        if (pendingInstaller != null) appUpdates.installReturned("");
+        if (awaitingInstallPermission) appUpdates.installReturned("");
         downloads.cancelInspection(null);
         engineTasks.shutdown();
         if (browser != null) {
@@ -284,7 +281,7 @@ public final class MainActivity extends Activity {
         Uri location;
         if (selected.isEmpty()) {
             location = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents",
-                "primary:" + android.os.Environment.DIRECTORY_DOWNLOADS + "/FAST Video Downloader");
+                "primary:" + DownloadController.DEFAULT_DOWNLOAD_PATH);
         } else {
             Uri tree = Uri.parse(selected);
             location = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
@@ -333,31 +330,34 @@ public final class MainActivity extends Activity {
 
     private void installAppUpdate() {
         if (downloads.hasJob() || downloads.updating) return;
-        appUpdates.prepareInstall(file -> runOnUiThread(() -> launchAppInstaller(file)));
+        appUpdates.prepareInstall(installer -> runOnUiThread(() -> launchAppInstaller(installer)));
     }
 
-    private void launchAppInstaller(File file) {
+    private void launchAppInstaller(Uri installer) {
         if (closed || isFinishing()) {
             appUpdates.installReturned("");
             return;
         }
-        if (downloads.hasJob()) {
-            appUpdates.installReturned("update.waitForMedia");
+        if (downloads.hasJob() || downloads.updating) {
+            appUpdates.installReturned(downloads.updating ? "error.waitEngine" : "update.waitForMedia");
             return;
         }
-        pendingInstaller = file;
         try {
             if (!getPackageManager().canRequestPackageInstalls()) {
+                awaitingInstallPermission = true;
                 startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:" + getPackageName())), ALLOW_APP_UPDATE);
                 return;
             }
-            Uri content = FileProvider.getUriForFile(this, getPackageName() + ".updates", file);
-            Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE).setData(content)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivityForResult(intent, INSTALL_APP_UPDATE);
+            Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE)
+                .setDataAndType(installer, AppUpdates.APK_MIME_TYPE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.setClipData(ClipData.newRawUri("FAST Video Downloader update", installer));
+            startActivity(intent);
+            appUpdates.installReturned("");
+            finishAndRemoveTask();
         } catch (RuntimeException error) {
-            pendingInstaller = null;
+            awaitingInstallPermission = false;
             downloads.diagnosticFailure("App installer could not start", error);
             appUpdates.installReturned("update.installFailed");
         }
@@ -506,17 +506,10 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == ALLOW_APP_UPDATE) {
-            File installer = pendingInstaller;
-            if (installer != null && getPackageManager().canRequestPackageInstalls()) launchAppInstaller(installer);
-            else {
-                pendingInstaller = null;
-                appUpdates.installReturned("update.androidPrompt");
-            }
-            return;
-        }
-        if (request == INSTALL_APP_UPDATE) {
-            pendingInstaller = null;
-            appUpdates.installReturned("");
+            boolean allowed = awaitingInstallPermission && getPackageManager().canRequestPackageInstalls();
+            awaitingInstallPermission = false;
+            appUpdates.installReturned(allowed ? "" : "update.androidPrompt");
+            if (allowed) installAppUpdate();
             return;
         }
         if (request != CHOOSE_FOLDER) return;

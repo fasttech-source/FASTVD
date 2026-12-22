@@ -6,7 +6,7 @@ const defaultQualities = ['2160p', '1440p', '1080p', '720p', '580p', '480p', '36
 let settings = {theme: 'system', block: true, folder: '', language: 'en', logs: false};
 let catalog;
 let language = 'en';
-let appVersion = '2.0.3';
+let appVersion = '2.0.4';
 let sizeFormat = new Intl.NumberFormat(language, {maximumFractionDigits: 2});
 let percentFormat = new Intl.NumberFormat(language, {style: 'percent'});
 let pluralRules = new Intl.PluralRules(language);
