@@ -4,7 +4,9 @@ Unicode True
 !include "FileFunc.nsh"
 
 !define APP_NAME "FAST Video Downloader"
-!define APP_VERSION "2.0.1"
+!define APP_VERSION "2.0.2"
+!define SHELL_ICON "${APP_NAME}.ico"
+!define START_SHORTCUT "$SMPROGRAMS\FAST Technologies\${APP_NAME}.lnk"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\FASTVideoDownloader"
 
 !ifndef PAYLOAD
@@ -64,6 +66,12 @@ Function un.onInit
   SetShellVarContext all
 FunctionEnd
 
+Function .onInstSuccess
+  ; Ask Explorer and Search to refresh these updated shell items.
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x0005, w "${START_SHORTCUT}", p 0)'
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x0005, w "$INSTDIR\${APP_NAME}.exe", p 0)'
+FunctionEnd
+
 Function .onVerifyInstDir
   IfFileExists "$INSTDIR\FAST Video Downloader.exe" 0 scan
   IfFileExists "$INSTDIR\resources\app\windows\fast.ico" accepted
@@ -90,14 +98,17 @@ Section "FAST Video Downloader" App
   SectionIn RO
   SetOutPath "$INSTDIR"
   File /r "${PAYLOAD}\*"
+  SetOutPath "$INSTDIR\resources"
+  File "/oname=${SHELL_ICON}" "fast.ico"
+  SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\FAST Technologies"
-  CreateShortcut "$SMPROGRAMS\FAST Technologies\${APP_NAME}.lnk" "$INSTDIR\FAST Video Downloader.exe" "" "$INSTDIR\resources\app\windows\fast.ico"
+  CreateShortcut "${START_SHORTCUT}" "$INSTDIR\FAST Video Downloader.exe" "" "$INSTDIR\resources\${SHELL_ICON}"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "Publisher" "FAST Technologies"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\resources\app\windows\fast.ico"
+  WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\resources\${SHELL_ICON}"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "NoRepair" 1
@@ -106,11 +117,11 @@ Section "FAST Video Downloader" App
 SectionEnd
 
 Section /o "Desktop shortcut"
-  CreateShortcut "$DESKTOP\FAST Video Downloader.lnk" "$INSTDIR\FAST Video Downloader.exe" "" "$INSTDIR\resources\app\windows\fast.ico"
+  CreateShortcut "$DESKTOP\FAST Video Downloader.lnk" "$INSTDIR\FAST Video Downloader.exe" "" "$INSTDIR\resources\${SHELL_ICON}"
 SectionEnd
 
 Section "Uninstall"
-  Delete "$SMPROGRAMS\FAST Technologies\${APP_NAME}.lnk"
+  Delete "${START_SHORTCUT}"
   RMDir "$SMPROGRAMS\FAST Technologies"
   Delete "$DESKTOP\FAST Video Downloader.lnk"
   DeleteRegKey HKLM "${UNINSTALL_KEY}"

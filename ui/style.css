@@ -225,14 +225,44 @@ progress {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
 }
 .progressRow progress {
   flex: 1 1 0;
   min-width: 0;
+  height: 6px;
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.progressRow progress::-webkit-progress-bar {
+  background: var(--line);
+  border-radius: inherit;
+}
+.progressRow progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: inherit;
+}
+.progressRow progress:indeterminate::-webkit-progress-bar {
+  background: linear-gradient(var(--accent), var(--accent)) 50% 0 / 30% 100% no-repeat var(--line);
+  animation: progress-slide 1.6s ease-in-out infinite alternate;
+}
+@keyframes progress-slide {
+  from { background-position-x: 0%; }
+  to { background-position-x: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progressRow progress:indeterminate::-webkit-progress-bar {
+    animation: none;
+  }
 }
 .progressPercent {
-  min-width: 4ch;
-  text-align: right;
+  flex: 0 0 5ch;
+  white-space: nowrap;
+  text-align: end;
   color: var(--muted);
   font-size: .85rem;
   font-variant-numeric: tabular-nums;
@@ -373,7 +403,7 @@ footer sup {
   justify-items: center;
   gap: 6px;
   margin: 6px auto 0;
-  width: min(100%, 580px);
+  width: min(100%, 840px);
 }
 .updateRows:has(> :not([hidden])) {
   margin-top: 8px;
@@ -393,11 +423,8 @@ footer sup {
 .updateProgress {
   display: grid;
   gap: 5px;
-  width: min(100%, 340px);
-  padding: 8px 14px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--field);
+  width: 100%;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 .updatePhase {
@@ -408,9 +435,6 @@ footer sup {
 .updateProgress .progressRow,
 .updateTransfer {
   direction: ltr;
-}
-.updateProgress progress {
-  height: 6px;
 }
 .updateProgress .progressPercent {
   font-size: 11px;

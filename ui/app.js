@@ -6,7 +6,7 @@ const defaultQualities = ['2160p', '1440p', '1080p', '720p', '580p', '480p', '36
 let settings = {theme: 'system', block: true, folder: '', language: 'en', logs: false};
 let catalog;
 let language = 'en';
-let appVersion = '2.0.1';
+let appVersion = '2.0.2';
 let sizeFormat = new Intl.NumberFormat(language, {maximumFractionDigits: 2});
 let percentFormat = new Intl.NumberFormat(language, {style: 'percent'});
 let pluralRules = new Intl.PluralRules(language);
@@ -183,25 +183,29 @@ function formatBytes(bytes) {
   return t('format.size', {value, unit: label}, value + ' ' + label);
 }
 
+function leftToRight(text) {
+  return document.documentElement.dir === 'rtl' ? '\u2066' + text + '\u2069' : text;
+}
+
 function downloadSize({downloadedBytes = 0, totalBytes, sizeEstimated, savedBytes, state}) {
   if (state === 'completed') return savedBytes > 0 ? t('format.savedSize', {size: formatBytes(savedBytes)}) : '';
   const downloaded = formatBytes(downloadedBytes);
   if (totalBytes > 0) {
     let total = formatBytes(totalBytes);
-    if (sizeEstimated) total = t('format.sizeEstimated', {size: total});
-    return t('format.progressSize', {downloaded, total});
+    if (sizeEstimated) total = t('format.sizeEstimated', {size: leftToRight(total)});
+    return leftToRight(t('format.progressSize', {downloaded, total}));
   }
-  return downloadedBytes > 0 ? t('format.progressSizeUnknown', {downloaded}) : '';
+  return downloadedBytes > 0 ? t('format.progressSizeUnknown', {downloaded: leftToRight(downloaded)}) : '';
 }
 
 function downloadMessage(download) {
   const size = downloadSize(download);
   if (download.phase !== 'download') return [displayMessage(download.message), size].filter(Boolean).join(' | ');
-  const status = t('status.downloading', {}, 'Downloading');
   const time = duration(download.remainingSeconds);
-  const speed = download.bytesPerSecond > 0 ? t('format.speed', {size: formatBytes(download.bytesPerSecond)}) : '';
-  if (size && time && speed) return t('format.mediaProgress', {status, size, time, speed});
-  return [status, size, [time, speed && '(' + speed + ')'].filter(Boolean).join(' ')].filter(Boolean).join(' | ');
+  const speed = download.bytesPerSecond > 0
+    ? leftToRight(t('format.speed', {size: formatBytes(download.bytesPerSecond)})) : '';
+  const details = [time, size].filter(Boolean).join(' ');
+  return [details, speed].filter(Boolean).join(' | ');
 }
 
 function downloadNotice(message = '') {
@@ -267,7 +271,9 @@ function renderDownload(download) {
   const unknown = indeterminate || progress === 0 && download.downloadedBytes > 0 && !(download.totalBytes > 0);
   row.percent.textContent = unknown ? '—' : progress > 0 && progress < 1
     ? t('format.percentSmall', {percent: percentFormat.format(.01)}, '<1%') : percentFormat.format(Math.floor(progress) / 100);
-  row.status.textContent = downloadMessage(download);
+  const message = downloadMessage(download);
+  row.status.textContent = message;
+  row.status.hidden = !message;
   const canResume = state === 'paused' || state === 'waiting';
   row.toggle.hidden = !canResume && state !== 'running';
   row.toggle.dataset.icon = canResume ? 'resume' : 'pause';
@@ -357,8 +363,8 @@ function renderUpdateProgress(id, prefix, {state, bytes = 0, total = 0, speed = 
   transfer.hidden = !downloading;
   if (downloading) {
     transfer.textContent = t(hasTotal ? 'update.progress' : 'update.progressUnknown', {
-      downloaded: formatBytes(bytes), total: formatBytes(total),
-      speed: t('format.speed', {size: formatBytes(speed)}),
+      downloaded: leftToRight(formatBytes(bytes)), total: leftToRight(formatBytes(total)),
+      speed: leftToRight(t('format.speed', {size: formatBytes(speed)})),
     });
   }
 }

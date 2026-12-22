@@ -1,4 +1,4 @@
-# FAST Video Downloader 2.0.1
+# FAST Video Downloader 2.0.2
 
 A shared interface with native Windows and Android hosts. Both hosts run yt-dlp
 and FFmpeg locally. The Browse tab starts at Google and can send the current
@@ -14,11 +14,12 @@ Install Node.js 22 or newer and NSIS 3. From this directory in PowerShell, run:
 
 The script fetches yt-dlp, FFmpeg/FFprobe, and Deno from their release sources
 when missing. It installs the pinned JavaScript dependencies, packages Electron,
-and writes the unsigned installer to `dist\FAST Video Downloader 2.0.1.exe`.
+and writes the unsigned installer to `dist\FAST Video Downloader 2.0.2.exe`.
 The installer requests administrator access and installs for all users under
 `C:\Program Files\FAST Technologies\FAST Video Downloader` by default.
 It creates a shortcut under **Start → FAST Technologies**, an Installed Apps
-entry with its estimated size, and an optional desktop shortcut. The app also
+entry with its estimated size, and an optional desktop shortcut. The installer refreshes
+the Start menu icon when updating. The app also
 shows its installation size in Settings.
 Launching FAST again brings the existing app window forward.
 
@@ -62,9 +63,9 @@ the upstream release checksum and update both the release and checksum in
 
 Version 2 checks the latest stable release in `fasttech-source/FASTVD` at
 startup. Attach the Windows x64 installer and Android APK to a stable GitHub
-Release with a tag such as `v2.0.1`. The updater checks the GitHub asset size
-and SHA-256 digest. Name the assets `FAST-Video-Downloader-2.0.1.exe` and
-`FAST-Video-Downloader-2.0.1.apk`, with the release version in both names.
+Release with a tag such as `v2.0.2`. The updater checks the GitHub asset size
+and SHA-256 digest. Name the assets `FAST-Video-Downloader-2.0.2.exe` and
+`FAST-Video-Downloader-2.0.2.apk`, with the release version in both names.
 
 Build the Android APK with `:app:assembleRelease` and sign the unsigned
 output with `apksigner`. Keep the private version 2 signing key outside the
@@ -101,7 +102,7 @@ translation is unavailable.
 - Up to three downloads run at once. Additional downloads wait for a slot.
   Each row has its own progress, current format and quality, pause or resume,
   and cancel controls. Progress shows the bytes transferred, the total when
-  available, and the estimated time and speed. Playlist items start as the site
+  available, and displays the estimated time, transferred size, and speed under the bar. Playlist items start as the site
   returns them and show the progress of the current file. Completed rows show
   the saved size and are kept between sessions. **Clear
   history** clears completed rows and leaves saved media in the download folder.

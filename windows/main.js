@@ -30,6 +30,8 @@ const downloads = new Map();
 const mediaExtension = /\.(?:mp4|m4v|webm|mkv|mov|avi|mpg|mpeg|mts|m2ts|ts|3gp|3g2|ogv|flv|f4v|asf|wmv|mp3|m4a|mka|aac|flac|wav|wma|ogg|oga|opus|weba|aif|aiff)$/i;
 const tools = app.isPackaged ? path.join(process.resourcesPath, 'tools') : path.join(__dirname, 'tools');
 const win = process.platform === 'win32';
+const installedIcon = win && app.isPackaged && path.join(process.resourcesPath, 'FAST Video Downloader.ico');
+const appIcon = installedIcon && fs.existsSync(installedIcon) ? installedIcon : path.join(__dirname, 'fast.ico');
 const exe = name => name + (win ? '.exe' : '');
 const binary = name => {
   if (name === 'yt-dlp' && updatePath && fs.existsSync(updatePath)) return updatePath;
@@ -47,6 +49,26 @@ let installedSize;
 
 function text(id) {
   return locales.messages[settings?.language]?.[id] ?? locales.messages.en[id] ?? id;
+}
+
+async function refreshPinnedShortcutIcons() {
+  if (appIcon !== installedIcon) return;
+  const folder = path.join(app.getPath('appData'), 'Microsoft', 'Internet Explorer',
+    'Quick Launch', 'User Pinned', 'TaskBar');
+  const entries = await fs.promises.readdir(folder, {withFileTypes: true}).catch(() => []);
+  const executable = path.normalize(app.getPath('exe')).toLowerCase();
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.lnk')) continue;
+    const shortcut = path.join(folder, entry.name);
+    try {
+      const {target, icon, iconIndex} = shell.readShortcutLink(shortcut);
+      if (!target || path.normalize(target).toLowerCase() !== executable) continue;
+      if (icon?.toLowerCase() === appIcon.toLowerCase() && iconIndex === 0) continue;
+      shell.writeShortcutLink(shortcut, 'update', {icon: appIcon, iconIndex: 0});
+    } catch (error) {
+      diagnostic('Could not refresh a taskbar shortcut: ' + error.message);
+    }
+  }
 }
 
 function engineStatus(state, details) {
@@ -784,7 +806,7 @@ function cancelJob(current) {
 app.whenReady().then(() => {
   window = new BrowserWindow({
     width: 920, height: 755, minWidth: 390, minHeight: 500, title: 'FAST Video Downloader',
-    autoHideMenuBar: true, icon: path.join(__dirname, 'fast.ico'),
+    autoHideMenuBar: true, icon: appIcon,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#101622' : '#f4f6fb',
     webPreferences: {preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true}
   });
@@ -806,6 +828,7 @@ app.whenReady().then(() => {
     cancelInspection();
     browser?.webContents.close();
   });
+  window.webContents.once('did-finish-load', refreshPinnedShortcutIcons);
   window.loadFile(path.join(ui, 'index.html'));
 });
 
