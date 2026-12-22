@@ -41,8 +41,14 @@ final class AppUpdates {
         new HashSet<>(Arrays.asList("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"));
     private static AppUpdates instance;
 
-    private record Release(String version, long size, String url, String digest, JSONObject notes) {
-        JSONObject display() { return obj("version", version, "size", size, "notes", notes); }
+    record Asset(String version, long size, String url, String digest) {}
+
+    interface Progress {
+        void report(long bytes, long speed);
+    }
+
+    private record Release(Asset asset, JSONObject notes) {
+        JSONObject display() { return obj("version", asset.version, "size", asset.size, "notes", notes); }
     }
 
     private final Context context;
@@ -82,10 +88,11 @@ final class AppUpdates {
     void unobserve(Consumer<JSONObject> listener) { listeners.remove(listener); }
 
     private void show(String next, String message, long bytes, long total, long speed) {
+        long completedAt = "ready".equals(next) && "downloading".equals(state) ? System.currentTimeMillis() : 0;
         state = next;
         Release candidate = release;
         event = obj("type", "appUpdate", "state", next, "release", candidate == null ? null : candidate.display(),
-            "message", message, "bytes", bytes, "total", total, "speed", speed);
+            "message", message, "bytes", bytes, "total", total, "speed", speed, "completedAt", completedAt);
         for (Consumer<JSONObject> listener : listeners) listener.accept(event);
     }
 
@@ -156,38 +163,44 @@ final class AppUpdates {
         throw new IOException("Too many installer download redirects");
     }
 
-    private Release select(JSONObject info) throws Exception {
+    static Asset selectAsset(JSONObject info, String repository, String name) {
         String tag = info.optString("tag_name");
         Matcher matcher = VERSION.matcher(tag);
-        if (!matcher.matches() || !newerVersion(tag, version) || info.optBoolean("draft") || info.optBoolean("prerelease")) return null;
-        String next = matcher.group(1);
-        String name = "FAST-Video-Downloader-" + next + ".apk";
+        if (!matcher.matches() || info.optBoolean("draft") || info.optBoolean("prerelease")) return null;
         JSONArray assets = info.optJSONArray("assets");
         if (assets == null) return null;
         for (int i = 0; i < assets.length(); i++) {
-            JSONObject asset = assets.getJSONObject(i);
-            if (!name.equals(asset.optString("name"))) continue;
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset == null || !name.equals(asset.optString("name"))) continue;
             long size = asset.optLong("size");
-            String url = "https://github.com/" + REPO + "/releases/download/" + tag + "/" + name;
+            String url = "https://github.com/" + repository + "/releases/download/" + tag + "/" + name;
             String digest = asset.optString("digest");
             if (size <= 0 || size > 2_147_483_648L || !url.equals(asset.optString("browser_download_url"))
                 || !digest.matches("sha256:[0-9a-fA-F]{64}")) return null;
-            String body = info.optString("body");
-            JSONObject notes = new JSONObject();
-            Matcher embedded = NOTES.matcher(body);
-            if (embedded.find() && embedded.group(1).length() <= 50000) {
-                try {
-                    JSONObject supplied = new JSONObject(embedded.group(1));
-                    for (String locale : new String[]{"en", "fr-FR", "es-ES", "ru-RU", "zh-Hans", "fa-AF", "ps-AF"}) {
-                        Object value = supplied.opt(locale);
-                        if (value instanceof String text) notes.put(locale, limit(text));
-                    }
-                } catch (org.json.JSONException ignored) {}
-            }
-            if (notes.optString("en").isEmpty()) notes.put("en", limit(body.replaceAll("(?s)<!--.*?-->", "").trim()));
-            return new Release(next, size, url, digest.substring(7).toLowerCase(Locale.ROOT), notes);
+            return new Asset(matcher.group(1), size, url, digest.substring(7).toLowerCase(Locale.ROOT));
         }
         return null;
+    }
+
+    private Release select(JSONObject info) throws Exception {
+        String tag = info.optString("tag_name");
+        if (!newerVersion(tag, version)) return null;
+        Asset asset = selectAsset(info, REPO, "FAST-Video-Downloader-" + tag.replaceFirst("^v", "") + ".apk");
+        if (asset == null) return null;
+        String body = info.optString("body");
+        JSONObject notes = new JSONObject();
+        Matcher embedded = NOTES.matcher(body);
+        if (embedded.find() && embedded.group(1).length() <= 50000) {
+            try {
+                JSONObject supplied = new JSONObject(embedded.group(1));
+                for (String locale : new String[]{"en", "fr-FR", "es-ES", "ru-RU", "zh-Hans", "fa-AF", "ps-AF"}) {
+                    Object value = supplied.opt(locale);
+                    if (value instanceof String text) notes.put(locale, limit(text));
+                }
+            } catch (org.json.JSONException ignored) {}
+        }
+        if (notes.optString("en").isEmpty()) notes.put("en", limit(body.replaceAll("(?s)<!--.*?-->", "").trim()));
+        return new Release(asset, notes);
     }
 
     private static String limit(String value) {
@@ -218,7 +231,7 @@ final class AppUpdates {
     }
 
     private File installer(Release candidate) {
-        return new File(directory, "FAST-Video-Downloader-" + candidate.version + ".apk");
+        return new File(directory, "FAST-Video-Downloader-" + candidate.asset.version + ".apk");
     }
 
     private static String hex(byte[] bytes) {
@@ -230,15 +243,16 @@ final class AppUpdates {
     }
 
     private boolean matches(File file, Release candidate) {
-        if (file.length() != candidate.size) return false;
+        Asset asset = candidate.asset;
+        if (file.length() != asset.size) return false;
         try (InputStream input = Files.newInputStream(file.toPath())) {
             MessageDigest hash = MessageDigest.getInstance("SHA-256");
             byte[] buffer = new byte[65536];
             for (int amount; (amount = input.read(buffer)) != -1;) hash.update(buffer, 0, amount);
-            if (!hex(hash.digest()).equals(candidate.digest)) return false;
+            if (!hex(hash.digest()).equals(asset.digest)) return false;
             PackageInfo uploaded = context.getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), 0);
             return uploaded != null && context.getPackageName().equals(uploaded.packageName)
-                && candidate.version.equals(uploaded.versionName) && uploaded.getLongVersionCode() > versionCode;
+                && asset.version.equals(uploaded.versionName) && uploaded.getLongVersionCode() > versionCode;
         } catch (Exception error) {
             return false;
         }
@@ -251,31 +265,47 @@ final class AppUpdates {
         worker.execute(() -> transfer(candidate));
     }
 
-    private void transfer(Release candidate) {
-        File staged = new File(directory, candidate.version + ".part");
-        HttpURLConnection request = null;
+    static void downloadAsset(Asset asset, File staged, Progress progress) throws Exception {
+        progress.report(0, 0);
+        HttpURLConnection request = openInstaller(asset.url);
         try {
-            Files.createDirectories(directory.toPath());
-            request = openInstaller(candidate.url);
             MessageDigest hash = MessageDigest.getInstance("SHA-256");
-            long start = android.os.SystemClock.elapsedRealtime();
-            long last = start;
+            long last = android.os.SystemClock.elapsedRealtime();
+            long lastBytes = 0;
+            long speed = 0;
             long bytes = 0;
             try (InputStream input = request.getInputStream(); FileOutputStream output = new FileOutputStream(staged)) {
                 byte[] buffer = new byte[65536];
                 for (int amount; (amount = input.read(buffer)) != -1;) {
                     bytes += amount;
-                    if (bytes > candidate.size) throw new IOException("update.invalidFile");
+                    if (bytes > asset.size) throw new IOException("update.invalidFile");
                     output.write(buffer, 0, amount);
                     hash.update(buffer, 0, amount);
                     long now = android.os.SystemClock.elapsedRealtime();
                     if (now - last >= 250) {
+                        speed = 1000 * (bytes - lastBytes) / (now - last);
+                        lastBytes = bytes;
                         last = now;
-                        show("downloading", "", bytes, candidate.size, 1000 * bytes / Math.max(1, now - start));
+                        progress.report(bytes, speed);
                     }
                 }
             }
-            if (bytes != candidate.size || !hex(hash.digest()).equals(candidate.digest)) throw new IOException("update.invalidFile");
+            if (bytes != asset.size || !hex(hash.digest()).equals(asset.digest)) throw new IOException("update.invalidFile");
+            if (bytes != lastBytes) {
+                long elapsed = Math.max(1, android.os.SystemClock.elapsedRealtime() - last);
+                progress.report(bytes, speed > 0 ? speed : 1000 * bytes / elapsed);
+            }
+        } finally {
+            request.disconnect();
+        }
+    }
+
+    private void transfer(Release candidate) {
+        Asset asset = candidate.asset;
+        File staged = new File(directory, asset.version + ".part");
+        try {
+            Files.createDirectories(directory.toPath());
+            downloadAsset(asset, staged, (bytes, speed) -> show("downloading", "", bytes, asset.size, speed));
             File target = installer(candidate);
             Files.move(staged.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             if (!matches(target, candidate)) {
@@ -287,7 +317,6 @@ final class AppUpdates {
             DownloadController.get(context).diagnosticFailure("App update download failed", error);
             show("available", "update.invalidFile".equals(error.getMessage()) ? "update.invalidFile" : "update.downloadFailed");
         } finally {
-            if (request != null) request.disconnect();
             staged.delete();
         }
     }

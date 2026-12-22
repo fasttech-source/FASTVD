@@ -51,6 +51,7 @@ import java.util.function.Consumer;
 
 final class DownloadController {
     private static final String APARAT_PLUGIN = "fast-aparat/yt_dlp_plugins/extractor/aparat.py";
+    private static final String ENGINE_REPOSITORY = "yt-dlp/yt-dlp";
     private static final long QUALITY_TIMEOUT_MS = 45_000;
     private static final long QUALITY_CACHE_MS = 120_000;
     private static final int MAX_INFO_BYTES = 8 * 1024 * 1024;
@@ -123,7 +124,7 @@ final class DownloadController {
 
     private final Context context;
     private final SharedPreferences prefs;
-    final YoutubeDL engine = YoutubeDL.getInstance();
+    private final YoutubeDL engine = YoutubeDL.getInstance();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newFixedThreadPool(MAX_TRANSFERS);
     private final ExecutorService controls = Executors.newFixedThreadPool(MAX_TRANSFERS);
@@ -139,6 +140,8 @@ final class DownloadController {
     private final Map<String, Job> jobs = new LinkedHashMap<>();
     private boolean ready;
     private String enginePluginDirectory;
+    private AppUpdates.Asset engineRelease;
+    private volatile JSONObject engineUpdate = obj("type", "engineUpdate", "state", "idle");
     volatile boolean updating;
 
     private DownloadController(Context context) {
@@ -151,10 +154,11 @@ final class DownloadController {
     void observe(Consumer<JSONObject> listener) { listeners.add(listener); }
     void unobserve(Consumer<JSONObject> listener) { listeners.remove(listener); }
     boolean hasJob() { return jobs.values().stream().anyMatch(Job::unfinished); }
-    boolean hasInspection() { return inspection != null; }
     boolean cancelling() { return hasJob() && jobs.values().stream().filter(Job::unfinished)
         .allMatch(current -> "cancel".equals(current.intent)); }
     boolean background() { return prefs.getBoolean("background", false); }
+    boolean logsEnabled() { return prefs.getBoolean("logs", false); }
+    JSONObject engineSnapshot() { return engineUpdate; }
 
     void publishDownloads() {
         JSONArray rows = new JSONArray();
@@ -271,12 +275,15 @@ final class DownloadController {
     }
 
     void diagnostic(String text) {
-        if (text == null || text.trim().isEmpty()) return;
+        if (!logsEnabled() || text == null || text.trim().isEmpty()) return;
         JSONObject event = obj("type", "diagnostic", "message", text.substring(Math.max(0, text.length() - 7000)));
-        main.post(() -> publish(event));
+        main.post(() -> {
+            if (logsEnabled()) publish(event);
+        });
     }
 
     void diagnosticFailure(String operation, Exception error) {
+        if (!logsEnabled()) return;
         diagnostic(operation + ": " + error.getClass().getSimpleName() + "\n" + message(error));
         Throwable cause = error.getCause();
         if (cause != null) diagnostic("Caused by " + cause.getClass().getSimpleName() + ": " + cause.getMessage());
@@ -429,11 +436,64 @@ final class DownloadController {
         else runDownload(owner, false);
     }
 
-    void updateFinished() {
-        main.post(() -> {
-            recentQuality = null;
-            updating = false;
+    void checkEngineUpdate() {
+        JSONObject previous = engineUpdate;
+        if (updating) return;
+        try {
+            JSONObject latest = AppUpdates.latestRelease(ENGINE_REPOSITORY);
+            if (!AppUpdates.newerVersion(latest.optString("tag_name"), BundledYtDlp.installedVersion(context))) return;
+            AppUpdates.Asset release = AppUpdates.selectAsset(latest, ENGINE_REPOSITORY, "yt-dlp");
+            if (release == null) return;
+            main.post(() -> {
+                if (updating || engineUpdate != previous) return;
+                engineRelease = release;
+                engineStatus("available", "");
+            });
+        } catch (Exception error) {
+            diagnosticFailure("Download engine update check failed", error);
+        }
+    }
+
+    void updateEngine(boolean appInstalling) {
+        AppUpdates.Asset release = engineRelease;
+        if (release == null || updating) return;
+        if (hasJob() || inspection != null || appInstalling) {
+            engineStatus("available", "error.busy");
+            return;
+        }
+        updating = true;
+        engineStatus("downloading", "", 0, release.size(), 0);
+        worker.execute(() -> {
+            try {
+                BundledYtDlp.update(context, release,
+                    (bytes, speed) -> main.post(() -> engineStatus("downloading", "", bytes, release.size(), speed)),
+                    () -> main.post(() -> engineStatus("installing", "")));
+                main.post(() -> finishEngineUpdate(true));
+            } catch (Exception error) {
+                diagnosticFailure("Engine update failed", error);
+                main.post(() -> finishEngineUpdate(false));
+            }
         });
+    }
+
+    private void finishEngineUpdate(boolean success) {
+        recentQuality = null;
+        updating = false;
+        if (success) {
+            engineRelease = null;
+            engineStatus("updated", "");
+        } else engineStatus("available", "engine.failed");
+    }
+
+    private void engineStatus(String state, String message) {
+        engineStatus(state, message, 0, 0, 0);
+    }
+
+    private void engineStatus(String state, String message, long bytes, long total, long speed) {
+        long completedAt = "updated".equals(state) ? System.currentTimeMillis() : 0;
+        engineUpdate = obj("type", "engineUpdate", "state", state, "message", message,
+            "bytes", bytes, "total", total, "speed", speed, "completedAt", completedAt);
+        publish(engineUpdate);
     }
 
     private boolean online() {

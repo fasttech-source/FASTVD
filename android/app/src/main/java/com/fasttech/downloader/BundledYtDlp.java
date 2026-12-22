@@ -28,14 +28,18 @@ final class BundledYtDlp {
 
     private BundledYtDlp() {}
 
-    static String installedVersion(Context context) {
+    private static File installedFile(Context context) {
         File directory = new File(context.getNoBackupFilesDir(), YoutubeDL.baseName + "/" + YoutubeDL.ytdlpDirName);
-        return currentVersion(new File(directory, YoutubeDL.ytdlpBin));
+        return new File(directory, YoutubeDL.ytdlpBin);
+    }
+
+    static String installedVersion(Context context) {
+        return currentVersion(installedFile(context));
     }
 
     static String installIfOlder(Context context) throws IOException {
-        File directory = new File(context.getNoBackupFilesDir(), YoutubeDL.baseName + "/" + YoutubeDL.ytdlpDirName);
-        File installed = new File(directory, YoutubeDL.ytdlpBin);
+        File installed = installedFile(context);
+        File directory = installed.getParentFile();
         String version = currentVersion(installed);
         if (version != null && (!RELEASE.equals(version) || hasBundledDigest(installed))) return version;
 
@@ -52,6 +56,24 @@ final class BundledYtDlp {
             }
             Files.move(staged.toPath(), installed.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             return RELEASE;
+        } finally {
+            Files.deleteIfExists(staged.toPath());
+        }
+    }
+
+    static void update(Context context, AppUpdates.Asset asset, AppUpdates.Progress progress, Runnable installing)
+        throws Exception {
+        File installed = installedFile(context);
+        File directory = installed.getParentFile();
+        Files.createDirectories(directory.toPath());
+        File staged = new File(directory, "yt-dlp.part");
+        try {
+            AppUpdates.downloadAsset(asset, staged, progress);
+            installing.run();
+            if (!asset.version().equals(currentVersion(staged))) {
+                throw new IOException("The downloaded engine version does not match the release.");
+            }
+            Files.move(staged.toPath(), installed.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(staged.toPath());
         }

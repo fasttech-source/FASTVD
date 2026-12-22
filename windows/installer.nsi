@@ -4,7 +4,7 @@ Unicode True
 !include "FileFunc.nsh"
 
 !define APP_NAME "FAST Video Downloader"
-!define APP_VERSION "2.0.0"
+!define APP_VERSION "2.0.1"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\FASTVideoDownloader"
 
 !ifndef PAYLOAD
@@ -101,6 +101,8 @@ Section "FAST Video Downloader" App
   WriteRegStr HKLM "${UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "NoRepair" 1
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  WriteRegDWORD HKLM "${UNINSTALL_KEY}" "EstimatedSize" $0
 SectionEnd
 
 Section /o "Desktop shortcut"

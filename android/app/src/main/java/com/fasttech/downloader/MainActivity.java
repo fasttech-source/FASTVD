@@ -36,7 +36,6 @@ import android.widget.TextView;
 import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
-import com.yausername.youtubedl_android.YoutubeDL;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
@@ -66,7 +65,6 @@ public final class MainActivity extends Activity {
     private AppUpdates appUpdates;
     private LocaleText localeText;
     private File pendingInstaller;
-    private volatile boolean engineAvailable;
     private final Consumer<JSONObject> appUpdateEvents = this::emit;
     private final Consumer<JSONObject> downloadEvents = event -> {
         if ("backgroundPolicy".equals(event.optString("type"))) showBackgroundStatus(event.optString("message"));
@@ -324,44 +322,7 @@ public final class MainActivity extends Activity {
             failure = "Setup could not finish. Try a download again to retry the engine.";
         }
         emit(obj("type", "startup", "done", true, "message", failure));
-        checkEngineUpdate();
-    }
-
-    private void checkEngineUpdate() {
-        try {
-            JSONObject latest = AppUpdates.latestRelease("yt-dlp/yt-dlp");
-            engineAvailable = AppUpdates.newerVersion(latest.optString("tag_name"), BundledYtDlp.installedVersion(this));
-            if (engineAvailable) engineStatus("available", "");
-        } catch (Exception error) {
-            downloads.diagnosticFailure("Download engine update check failed", error);
-        }
-    }
-
-    private void engineStatus(String state, String message) {
-        emit(obj("type", "engineUpdate", "state", state, "message", message));
-    }
-
-    private void updateEngine() {
-        if (closed || !engineAvailable || downloads.updating) return;
-        if (downloads.hasJob() || downloads.hasInspection() || appUpdates.installing()) {
-            engineStatus("available", "error.busy");
-            return;
-        }
-        downloads.updating = true;
-        engineStatus("downloading", "");
-        engineTasks.execute(() -> {
-            try {
-                downloads.initEngine(null);
-                downloads.engine.updateYoutubeDL(getApplicationContext(), YoutubeDL.UpdateChannel._STABLE);
-                engineAvailable = false;
-                engineStatus("updated", "");
-            } catch (Exception error) {
-                downloads.diagnosticFailure("Engine update failed", error);
-                engineStatus("available", "engine.failed");
-            } finally {
-                downloads.updateFinished();
-            }
-        });
+        downloads.checkEngineUpdate();
     }
 
     private void installAppUpdate() {
@@ -412,7 +373,7 @@ public final class MainActivity extends Activity {
     private JSONObject settings() {
         return obj("theme", prefs.getString("theme", "system"), "block", block(),
             "folder", prefs.getString("folderLabel", "Downloads / FAST Video Downloader"),
-            "background", downloads.background(), "language", localeText.language());
+            "background", downloads.background(), "language", localeText.language(), "logs", downloads.logsEnabled());
     }
 
     private static boolean isWeb(Uri uri) {
@@ -587,7 +548,8 @@ public final class MainActivity extends Activity {
                         appUpdates.check();
                         runOnUiThread(downloads::publishDownloads);
                         return obj("settings", settings(), "pending", true, "locales", localeText.catalog(),
-                            "version", appUpdates.version(), "appUpdate", appUpdates.snapshot()).toString();
+                            "version", appUpdates.version(), "appUpdate", appUpdates.snapshot(),
+                            "engineUpdate", downloads.engineSnapshot()).toString();
                     case "defaultFolder":
                         prefs.edit().remove("folder").remove("folderLabel").apply();
                         return settings().toString();
@@ -595,6 +557,7 @@ public final class MainActivity extends Activity {
                         String theme = data.optString("theme");
                         boolean prior = block();
                         prefs.edit().putBoolean("block", data.optBoolean("block"))
+                            .putBoolean("logs", data.optBoolean("logs", downloads.logsEnabled()))
                             .putString("theme", Arrays.asList("light", "dark").contains(theme) ? theme : "system")
                             .putString("language", localeText.supported(data.optString("language", "en"))).apply();
                         if (block() && !prior) runOnUiThread(() -> {
@@ -614,7 +577,9 @@ public final class MainActivity extends Activity {
                             showFileError("This device has no folder picker.");
                         }
                     }); return settings().toString();
-                    case "updateEngine": runOnUiThread(MainActivity.this::updateEngine); break;
+                    case "updateEngine": runOnUiThread(() -> {
+                        if (!closed) downloads.updateEngine(appUpdates.installing());
+                    }); break;
                     case "snoozeUpdate": appUpdates.snooze(); break;
                     case "downloadAppUpdate": appUpdates.download(); break;
                     case "installAppUpdate": runOnUiThread(MainActivity.this::installAppUpdate); break;
@@ -625,6 +590,7 @@ public final class MainActivity extends Activity {
                         runOnUiThread(() -> toggleBackground(data.optBoolean("enabled")));
                         return obj("pending", true).toString();
                     case "copyLog": {
+                        if (!downloads.logsEnabled()) return obj("ok", false).toString();
                         String text = data.optString("text", "");
                         if (text.length() > 160000) throw new IllegalArgumentException("Invalid log text.");
                         ClipboardManager clipboard = getSystemService(ClipboardManager.class);

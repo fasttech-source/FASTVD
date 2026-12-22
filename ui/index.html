@@ -47,7 +47,7 @@
       <h2 data-i18n="download.heading">Downloads</h2>
       <div class="actions">
         <button id="openFolder" type="button" data-i18n="download.openFolder">Open download folder</button>
-        <button id="clearHistory" type="button" class="clearHistory" disabled data-i18n="download.clearHistory">Clear history</button>
+        <button id="clearHistory" type="button" class="danger" disabled data-i18n="download.clearHistory">Clear history</button>
       </div>
     </div>
     <p id="downloadNotice" role="status" hidden></p>
@@ -88,12 +88,27 @@
   <div id="browserSurface" aria-label="Browser page" data-aria-i18n="browse.surface"></div>
 </main>
 <footer>
-  <div id="versionFooter">v2.0.0 · FAST Technologies<sup>©</sup></div>
+  <div id="versionFooter">v2.0.1 · <bdi dir="ltr">FAST Technologies<sup>©</sup></bdi></div>
   <div class="updateRows">
     <button id="appUpdate" class="updatePill" type="button" hidden></button>
-    <output id="appUpdateProgress" class="updatePill" aria-live="polite" hidden></output>
+    <div id="appUpdateProgress" class="updateProgress" hidden>
+      <div class="updatePhase" role="status"></div>
+      <div class="progressRow">
+        <progress max="100" aria-label="App update" data-aria-i18n="update.title"></progress>
+        <span class="progressPercent" aria-hidden="true"></span>
+      </div>
+      <small class="updateTransfer" hidden></small>
+    </div>
     <p id="appUpdateNotice" class="updateNotice" role="status" hidden></p>
     <button id="engineUpdate" class="updatePill" type="button" hidden></button>
+    <div id="engineUpdateProgress" class="updateProgress" hidden>
+      <div class="updatePhase" role="status" id="engineUpdatePhase"></div>
+      <div class="progressRow">
+        <progress max="100" aria-labelledby="engineUpdatePhase"></progress>
+        <span class="progressPercent" aria-hidden="true"></span>
+      </div>
+      <small class="updateTransfer" hidden></small>
+    </div>
     <p id="engineStatus" class="updateNotice" role="status" hidden></p>
   </div>
 </footer>
@@ -122,12 +137,6 @@
   <p id="folder" class="folder"></p>
   <div class="actions"><button id="choose" data-i18n="settings.chooseFolder">Choose folder</button><button id="defaultFolder" data-i18n="settings.defaultFolder">Use default</button></div>
   <label class="setting"><span data-i18n="settings.theme">Theme</span><select id="theme"><option value="system" data-i18n="settings.themeSystem">System</option><option value="light" data-i18n="settings.themeLight">Light</option><option value="dark" data-i18n="settings.themeDark">Dark</option></select></label>
-  <label class="check setting blockSetting"><input type="checkbox" id="block"> <span data-i18n="settings.block">Block adult content</span></label>
-  <small data-i18n="settings.blockDescription">Filters known adult sites, enables Google SafeSearch, and skips downloads marked 18+.</small>
-  <section id="backgroundOption" class="setting" hidden>
-    <label class="check"><input type="checkbox" id="background"> <span data-i18n="settings.background">Run downloads in background</span></label>
-    <small id="backgroundStatus" role="status"></small>
-  </section>
   <label class="setting"><span data-i18n="settings.language">Language</span><select id="language">
     <option value="en" data-i18n="language.en">English</option>
     <option value="fr-FR" data-i18n="language.fr">Français</option>
@@ -137,17 +146,30 @@
     <option value="fa-AF" data-i18n="language.fa">دری</option>
     <option value="ps-AF" data-i18n="language.ps">پښتو</option>
   </select></label>
+  <label class="check setting blockSetting"><input type="checkbox" id="block"> <span data-i18n="settings.block">Block adult content</span></label>
+  <small data-i18n="settings.blockDescription">Filters known adult sites, enables Google SafeSearch, and skips downloads marked 18+.</small>
+  <section id="backgroundOption" class="setting" hidden>
+    <label class="check"><input type="checkbox" id="background"> <span data-i18n="settings.background">Run downloads in background</span></label>
+    <small id="backgroundStatus" role="status"></small>
+  </section>
+  <div id="installedSizeOption" class="setting storageSetting" hidden>
+    <span id="installedSizeLabel" data-i18n="settings.installedSize">Installed app size</span>
+    <output id="installedSize" aria-labelledby="installedSizeLabel">…</output>
+  </div>
   <section class="setting" aria-label="Download diagnostics" data-aria-i18n="log.diagnostics">
-    <div class="logHeader">
-      <label for="downloadLog" data-i18n="log.title">Log</label>
-      <div class="actions">
-        <button id="copyLog" type="button" disabled data-i18n="log.copy">Copy log</button>
-        <button id="clearLog" type="button" disabled data-i18n="log.clear">Clear log</button>
+    <label class="check"><input type="checkbox" id="enableLogs"> <span data-i18n="log.enable">Enable logs</span></label>
+    <div id="logDetails" hidden>
+      <div class="logHeader">
+        <label for="downloadLog" data-i18n="log.title">Log</label>
+        <div class="actions">
+          <button id="copyLog" type="button" disabled data-i18n="log.copy">Copy log</button>
+          <button id="clearLog" type="button" class="danger" disabled data-i18n="log.clear">Clear log</button>
+        </div>
       </div>
+      <textarea id="downloadLog" readonly rows="6" spellcheck="false"
+        placeholder="Quality checks, download steps, and errors appear here." data-placeholder-i18n="log.placeholder"></textarea>
+      <small id="logStatus" role="status"></small>
     </div>
-    <textarea id="downloadLog" readonly rows="6" spellcheck="false"
-      placeholder="Quality checks, download steps, and errors appear here." data-placeholder-i18n="log.placeholder"></textarea>
-    <small id="logStatus" role="status"></small>
   </section>
 </dialog>
 </div>

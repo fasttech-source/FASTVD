@@ -9,7 +9,7 @@ const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {TransferProgress, planTemplate, progressTemplate, fileTemplate} = require('./progress');
 const {accessFailure, networkFailure, retryDelay} = require('./recovery');
-const {AppUpdater, latestRelease, newerVersion, fifteenDays} = require('./updates');
+const {AppUpdater, latestRelease, selectEngineRelease, downloadReleaseAsset, fifteenDays} = require('./updates');
 const locales = require('../ui/locales.json');
 const execFileAsync = promisify(execFile);
 
@@ -42,14 +42,15 @@ let browsingActive = false;
 let closing = false;
 let updatePath, updating = false;
 let appUpdater;
-let engineAvailable = false;
+let engineRelease;
+let installedSize;
 
 function text(id) {
   return locales.messages[settings?.language]?.[id] ?? locales.messages.en[id] ?? id;
 }
 
-function engineStatus(state, message) {
-  emit({type: 'engineUpdate', state, message});
+function engineStatus(state, details) {
+  emit({type: 'engineUpdate', state, ...details});
 }
 
 async function checkEngineUpdate() {
@@ -58,8 +59,8 @@ async function checkEngineUpdate() {
       execFileAsync(binary('yt-dlp'), ['--ignore-config', '--version'], {windowsHide: true, timeout: 15000}),
       latestRelease('yt-dlp/yt-dlp'),
     ]);
-    engineAvailable = newerVersion(release?.tag_name, stdout.trim());
-    if (engineAvailable) engineStatus('available');
+    engineRelease = selectEngineRelease(release, stdout.trim());
+    if (engineRelease) engineStatus('available');
   } catch (error) {
     diagnostic('Download engine update check failed: ' + error.message);
   }
@@ -126,7 +127,7 @@ function restoreHistory(saved) {
 }
 
 function diagnostic(message) {
-  if (message.trim()) emit({type: 'diagnostic', message});
+  if (settings?.logs === true && message.trim()) emit({type: 'diagnostic', message});
 }
 
 function canOpenFile(file) {
@@ -159,7 +160,7 @@ async function loadStartup() {
   settingsPath = path.join(app.getPath('userData'), 'settings.json');
   historyPath = path.join(app.getPath('userData'), 'downloads.json');
   updatePath = path.join(app.getPath('userData'), 'engine', exe('yt-dlp'));
-  settings = {theme: 'system', block: true, folder: app.getPath('videos'), language: 'en'};
+  settings = {theme: 'system', block: true, folder: app.getPath('videos'), language: 'en', logs: false};
   const [saved, history, blocked, media] = await Promise.all([
     fs.promises.readFile(settingsPath, 'utf8').catch(() => null),
     fs.promises.readFile(historyPath, 'utf8').catch(() => null),
@@ -172,7 +173,6 @@ async function loadStartup() {
   restoreHistory(history);
   domains = blocked.trim().split(/\r?\n/);
   browserMedia = media;
-  diagnostic('FAST Video Downloader ' + app.getVersion() + ' started (' + process.platform + ', ' + process.arch + ').');
   if (win) {
     if (app.isPackaged) {
       appUpdater = new AppUpdater({version: app.getVersion(), folder: path.join(app.getPath('userData'), 'app-updates'),
@@ -181,7 +181,21 @@ async function loadStartup() {
     }
     void checkEngineUpdate();
   }
-  return {settings, locales, version: app.getVersion(), downloads: [...downloads.values()].map(current => current.row)};
+  const startupLog = settings.logs === true
+    ? 'FAST Video Downloader ' + app.getVersion() + ' started (' + process.platform + ', ' + process.arch + ').'
+    : undefined;
+  return {settings, locales, version: app.getVersion(), showInstalledSize: win && app.isPackaged,
+    startupLog, downloads: [...downloads.values()].map(current => current.row)};
+}
+
+async function directorySize(directory) {
+  let size = 0;
+  for (const entry of await fs.promises.readdir(directory, {withFileTypes: true})) {
+    const filename = path.join(directory, entry.name);
+    if (entry.isDirectory()) size += await directorySize(filename);
+    else if (entry.isFile()) size += (await fs.promises.lstat(filename)).size;
+  }
+  return size;
 }
 
 function httpUrl(value) {
@@ -819,14 +833,25 @@ ipcMain.handle('fast:call', async (event, action, data = {}) => {
       case 'save': {
         const blockChanged = settings.block !== (data.block === true);
         const language = Object.hasOwn(locales.messages, data.language) ? data.language : 'en';
-        settings = {...settings, theme: ['light', 'dark'].includes(data.theme) ? data.theme : 'system', block: data.block === true, language};
-        fs.writeFileSync(settingsPath, JSON.stringify(settings));
+        const logs = typeof data.logs === 'boolean' ? data.logs : settings.logs === true;
+        const saved = {...settings, theme: ['light', 'dark'].includes(data.theme) ? data.theme : 'system',
+          block: data.block === true, language, logs};
+        fs.writeFileSync(settingsPath + '.tmp', JSON.stringify(saved));
+        fs.renameSync(settingsPath + '.tmp', settingsPath);
+        settings = saved;
         if (browser && settings.block && blockChanged) {
           try { navigate(browser.webContents.getURL() || google); }
           catch { navigate(google); }
         }
         return settings;
       }
+      case 'installedSize':
+        if (!win || !app.isPackaged) break;
+        installedSize ??= directorySize(path.dirname(app.getPath('exe'))).catch(error => {
+          diagnostic('Could not measure the installed app size: ' + error.message);
+          return null;
+        });
+        return {bytes: await installedSize};
       case 'snoozeUpdate':
         if (appUpdater?.state === 'available') {
           const snoozed = {...settings, updateSnoozedUntil: Date.now() + fifteenDays};
@@ -848,31 +873,24 @@ ipcMain.handle('fast:call', async (event, action, data = {}) => {
         if (await appUpdater.install(app.getPath('exe'))) app.quit();
         break;
       case 'updateEngine': {
-        if (!win || !engineAvailable || updating) break;
+        const release = engineRelease;
+        if (!win || !release || updating) break;
         if (hasJobs() || inspection || appUpdater?.state === 'installing') {
-          engineStatus('available', 'error.busy');
+          engineStatus('available', {message: 'error.busy'});
           break;
         }
         updating = true;
-        engineStatus('downloading');
+        engineStatus('downloading', {total: release.size});
         try {
-          fs.mkdirSync(path.dirname(updatePath), {recursive: true});
-          if (!fs.existsSync(updatePath)) fs.copyFileSync(path.join(tools, exe('yt-dlp')), updatePath);
-          const child = startEngine(['--ignore-config', '-U']);
-          await new Promise((resolve, reject) => {
-            readLines(child.stdout, diagnostic);
-            readLines(child.stderr, diagnostic);
-            child.on('error', error => {
-              diagnostic('Engine update could not start: ' + error.message);
-              reject(new Error('Could not start the engine update.'));
-            });
-            child.on('close', code => code === 0 ? resolve() : reject(new Error('Could not update yt-dlp.')));
+          await fs.promises.mkdir(path.dirname(updatePath), {recursive: true});
+          await downloadReleaseAsset(release, updatePath, (bytes, speed) => {
+            engineStatus('downloading', {bytes, speed, total: release.size});
           });
-          engineAvailable = false;
-          engineStatus('updated');
+          engineRelease = null;
+          engineStatus('updated', {completedAt: Date.now()});
         } catch (error) {
           diagnostic('Download engine update failed: ' + error.message);
-          engineStatus('available', 'engine.failed');
+          engineStatus('available', {message: 'engine.failed'});
         } finally { recentQuality = null; updating = false; }
         break;
       }
@@ -901,6 +919,7 @@ ipcMain.handle('fast:call', async (event, action, data = {}) => {
         emit({type: 'historyCleared'});
         break;
       case 'copyLog':
+        if (settings.logs !== true) return {ok: false};
         if (typeof data.text !== 'string' || data.text.length > 160000) throw new Error('Invalid log text.');
         clipboard.writeText(data.text);
         break;

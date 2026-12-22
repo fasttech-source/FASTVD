@@ -3,10 +3,10 @@
 const $ = id => document.getElementById(id);
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 const defaultQualities = ['2160p', '1440p', '1080p', '720p', '580p', '480p', '360p', '240p'];
-let settings = {theme: 'system', block: true, folder: '', language: 'en'};
+let settings = {theme: 'system', block: true, folder: '', language: 'en', logs: false};
 let catalog;
 let language = 'en';
-let appVersion = '2.0.0';
+let appVersion = '2.0.1';
 let sizeFormat = new Intl.NumberFormat(language, {maximumFractionDigits: 2});
 let percentFormat = new Intl.NumberFormat(language, {style: 'percent'});
 let pluralRules = new Intl.PluralRules(language);
@@ -20,6 +20,10 @@ let downloadNoticeText = '';
 let backgroundMessage = '';
 let appUpdate = {state: 'idle'};
 let engineUpdate = {state: 'idle'};
+let updateNoticeTimer;
+const completionNoticeDuration = 5000;
+let showInstalledSize = false;
+let installedSize;
 let cancelId;
 const downloadRows = new Map();
 let qualityToken = 0;
@@ -63,9 +67,10 @@ function applyLanguage(value) {
   percentFormat = new Intl.NumberFormat(language, {style: 'percent'});
   pluralRules = new Intl.PluralRules(language);
   translateNodes(document);
-  const copyright = document.createElement('sup');
-  copyright.textContent = '©';
-  $('versionFooter').replaceChildren(t('app.footer', {version: appVersion}).replace(/©$/, ''), copyright);
+  const footer = $('versionFooter');
+  const brand = footer.querySelector('bdi');
+  const [beforeBrand, afterBrand = ''] = t('app.footer', {version: appVersion}).split('FAST Technologies©');
+  footer.replaceChildren(beforeBrand, brand, afterBrand);
   const values = Array.from($('quality').options, option => option.value).filter(value => value !== 'Auto');
   fillQualities(values);
   for (const row of downloadRows.values()) renderDownload(row.download);
@@ -73,12 +78,13 @@ function applyLanguage(value) {
   browserStatus(browserMessage);
   downloadNotice(downloadNoticeText);
   $('backgroundStatus').textContent = displayMessage(backgroundMessage);
+  renderInstalledSize();
   renderUpdates();
   if ($('updateDialog').open) renderUpdateDetails();
 }
 
 function appendLog(message) {
-  if (typeof message !== 'string' || !message.trim()) return;
+  if (settings.logs !== true || typeof message !== 'string' || !message.trim()) return;
   const sanitized = message
     .replace(/https?:\/\/[^\s<>"']+/gi, value => {
       try { return new URL(value).origin; } catch { return '[URL]'; }
@@ -125,7 +131,7 @@ async function call(action, data = {}) {
     return result;
   } catch (error) {
     if (action === 'inspect') return {error: error.message};
-    if (['cancelInspect', 'copyLog', 'downloadAppUpdate', 'installAppUpdate', 'snoozeUpdate', 'updateEngine'].includes(action)) return null;
+    if (['cancelInspect', 'copyLog', 'installedSize', 'downloadAppUpdate', 'installAppUpdate', 'snoozeUpdate', 'updateEngine'].includes(action)) return null;
     if (['go', 'bounds', 'browseActive', 'back', 'forward'].includes(action)) {
       setPageLoading(false);
       browserStatus(error.message);
@@ -296,9 +302,18 @@ function applySettings(value) {
     ? t('settings.androidDefaultPath', {}, value.folder) : value.folder;
   $('backgroundOption').hidden = typeof value.background !== 'boolean';
   $('background').checked = value.background === true;
+  $('enableLogs').checked = value.logs === true;
+  $('logDetails').hidden = value.logs !== true;
+  if (value.logs && $('preferences').open) renderDownloadLog();
   document.documentElement.dataset.theme = value.theme === 'system'
     ? (systemTheme.matches ? 'dark' : 'light')
     : value.theme;
+}
+
+function renderInstalledSize() {
+  $('installedSizeOption').hidden = !showInstalledSize;
+  $('installedSize').textContent = installedSize === undefined ? '…'
+    : installedSize === null ? '—' : formatBytes(installedSize);
 }
 
 function browserStatus(message = '') {
@@ -320,32 +335,60 @@ function renderUpdateDetails() {
   $('updateNotes').textContent = release.notes?.[language] || release.notes?.en || t('update.changesUnavailable');
 }
 
+function renderUpdateProgress(id, prefix, {state, bytes = 0, total = 0, speed = 0}) {
+  const panel = $(id);
+  panel.hidden = !['preparing', 'downloading', 'installing'].includes(state);
+  if (panel.hidden) return;
+  const downloading = state === 'downloading';
+  const label = t(prefix + state);
+  const phase = panel.querySelector('.updatePhase');
+  if (phase.textContent !== label) phase.textContent = label;
+  const bar = panel.querySelector('progress');
+  const percent = panel.querySelector('.progressPercent');
+  const hasTotal = downloading && total > 0;
+  if (hasTotal) {
+    bar.value = Math.min(100, Math.floor(100 * bytes / total));
+    percent.textContent = percentFormat.format(bar.value / 100);
+  } else {
+    bar.removeAttribute('value');
+  }
+  percent.hidden = !hasTotal;
+  const transfer = panel.querySelector('.updateTransfer');
+  transfer.hidden = !downloading;
+  if (downloading) {
+    transfer.textContent = t(hasTotal ? 'update.progress' : 'update.progressUnknown', {
+      downloaded: formatBytes(bytes), total: formatBytes(total),
+      speed: t('format.speed', {size: formatBytes(speed)}),
+    });
+  }
+}
+
 function renderUpdates() {
+  clearTimeout(updateNoticeTimer);
+  const now = Date.now();
   const ready = appUpdate.state === 'ready';
   const available = appUpdate.state === 'available';
   const blocked = ready && updateBlocked();
+  const appNoticeTime = ready ? (appUpdate.completedAt || 0) + completionNoticeDuration - now : 0;
+  const engineNoticeTime = engineUpdate.state === 'updated'
+    ? (engineUpdate.completedAt || 0) + completionNoticeDuration - now : 0;
+  const expirations = [appNoticeTime, engineNoticeTime].filter(time => time > 0);
+  if (expirations.length) updateNoticeTimer = setTimeout(renderUpdates, Math.min(...expirations));
+
   $('appUpdate').hidden = !(ready || available);
   $('appUpdate').disabled = blocked;
   $('appUpdate').textContent = t(ready ? 'update.restart' : 'update.available');
-  const downloading = appUpdate.state === 'downloading';
-  const working = downloading || ['preparing', 'installing'].includes(appUpdate.state);
-  $('appUpdateProgress').hidden = !working;
-  if (downloading) {
-    const {bytes, total, speed} = appUpdate;
-    const values = {
-      downloaded: formatBytes(bytes), speed: t('format.speed', {size: formatBytes(speed)}),
-      total: total ? formatBytes(total) : '', percent: percentFormat.format(total ? Math.floor(100 * bytes / total) / 100 : 0),
-    };
-    $('appUpdateProgress').textContent = t(total ? 'update.progress' : 'update.progressUnknown', values);
-  } else $('appUpdateProgress').textContent = t('update.' + appUpdate.state);
+  renderUpdateProgress('appUpdateProgress', 'update.', appUpdate);
   const engineBusy = ['downloading', 'installing'].includes(engineUpdate.state);
-  const appNotice = appUpdate.message || (blocked ? (engineBusy ? 'error.waitEngine' : 'update.waitForMedia') : '');
+  let appNotice = appUpdate.message || '';
+  if (!appNotice && appNoticeTime > 0) appNotice = 'update.downloaded';
+  if (!appNotice && blocked) appNotice = engineBusy ? 'error.waitEngine' : 'update.waitForMedia';
   $('appUpdateNotice').hidden = !appNotice;
   $('appUpdateNotice').textContent = t(appNotice);
   $('engineUpdate').hidden = engineUpdate.state !== 'available';
   $('engineUpdate').textContent = t('engine.available');
-  const engineNotice = engineUpdate.message
-    || (['downloading', 'installing', 'updated'].includes(engineUpdate.state) ? 'engine.' + engineUpdate.state : '');
+  renderUpdateProgress('engineUpdateProgress', 'engine.', engineUpdate);
+  const engineNotice = engineUpdate.message || (engineNoticeTime > 0 ? 'engine.updated' : '');
   $('engineStatus').hidden = !engineNotice;
   $('engineStatus').textContent = t(engineNotice);
 }
@@ -462,6 +505,13 @@ function linkIsValid(value) {
   catch { return false; }
 }
 
+function syncDownloadForm() {
+  const checking = Boolean(inspection || debounce);
+  $('format').disabled = checking;
+  $('quality').disabled = checking || $('format').value === 'mp3';
+  $('start').disabled = checking || startingDownload;
+}
+
 function stopInspection(cancel = false) {
   if (!inspection) return;
   const {token, slowTimer, ticker} = inspection;
@@ -476,14 +526,17 @@ function finishInspection(token, message, values = []) {
   stopInspection();
   if (values.length) fillQualities(values);
   $('check').disabled = false;
+  syncDownloadForm();
   appendLog(message);
   showStatus(message);
 }
 
 async function inspect(refresh = false) {
   clearTimeout(debounce);
+  debounce = undefined;
   const url = $('url').value.trim();
   if (!linkIsValid(url)) {
+    syncDownloadForm();
     showStatus('Enter a valid HTTP or HTTPS link.');
     return;
   }
@@ -498,6 +551,7 @@ async function inspect(refresh = false) {
   }, 450);
   inspection = {token, slowTimer, ticker, dots: 1};
   $('check').disabled = true;
+  syncDownloadForm();
   appendLog('Checking qualities for ' + new URL(url).hostname + '.');
   renderStatus();
   const result = await call('inspect', {url, token, refresh});
@@ -508,23 +562,27 @@ async function inspect(refresh = false) {
 
 $('url').addEventListener('input', () => {
   clearTimeout(debounce);
+  debounce = undefined;
   stopInspection(true);
   fillQualities(defaultQualities);
   $('check').disabled = true;
   showStatus('');
   if (linkIsValid($('url').value.trim())) debounce = setTimeout(inspect, 500);
+  syncDownloadForm();
 });
 $('check').onclick = () => inspect(true);
-$('format').onchange = () => { $('quality').disabled = $('format').value === 'mp3'; };
+$('format').onchange = syncDownloadForm;
 $('form').onsubmit = async event => {
   event.preventDefault();
-  if (startingDownload) return;
+  if (startingDownload || inspection || debounce) return;
   const url = $('url').value.trim();
   if (!linkIsValid(url)) return showStatus('Enter a valid HTTP or HTTPS link.');
-  clearTimeout(debounce);
-  if ($('check').disabled && !inspection) inspect();
+  if ($('check').disabled) {
+    void inspect();
+    return;
+  }
   startingDownload = true;
-  $('start').disabled = true;
+  syncDownloadForm();
   renderUpdates();
   showStatus('');
   const format = catalog?.messages?.en?.[$('format').selectedOptions[0].dataset.i18n] || $('format').value;
@@ -536,7 +594,7 @@ $('form').onsubmit = async event => {
     await call('start', {url, format: $('format').value, quality: $('quality').value, playlist});
   } finally {
     startingDownload = false;
-    $('start').disabled = false;
+    syncDownloadForm();
     renderUpdates();
   }
 };
@@ -567,24 +625,34 @@ $('use').onclick = () => {
   switchMode('link');
   $('url').focus();
 };
-$('settings').onclick = () => {
+$('settings').onclick = async () => {
   $('preferences').showModal();
-  renderDownloadLog();
-  $('downloadLog').scrollTop = $('downloadLog').scrollHeight;
+  if (settings.logs) {
+    renderDownloadLog();
+    $('downloadLog').scrollTop = $('downloadLog').scrollHeight;
+  }
   $('logStatus').textContent = '';
   delete $('logStatus').dataset.i18n;
   browserBounds();
+  if (showInstalledSize && installedSize === undefined) {
+    const result = await call('installedSize');
+    installedSize = result?.bytes ?? null;
+    renderInstalledSize();
+  }
 };
 $('close').onclick = () => $('preferences').close();
 $('preferences').addEventListener('close', browserBounds);
 $('choose').onclick = async () => applySettings(await call('choose'));
 $('defaultFolder').onclick = async () => applySettings(await call('defaultFolder'));
 async function saveSettings() {
-  applySettings(await call('save', {theme: $('theme').value, block: $('block').checked, language: $('language').value}));
+  const updated = await call('save', {theme: $('theme').value, block: $('block').checked,
+    language: $('language').value, logs: $('enableLogs').checked});
+  applySettings(updated || settings);
 }
 $('theme').onchange = saveSettings;
 $('block').onchange = $('theme').onchange;
 $('language').onchange = saveSettings;
+$('enableLogs').onchange = saveSettings;
 $('background').onchange = async () => {
   $('background').disabled = true;
   backgroundMessage = '';
@@ -619,7 +687,7 @@ function logStatus(key) {
 }
 $('copyLog').onclick = async () => {
   const result = await call('copyLog', {text: logLines.join('\n')});
-  logStatus(result ? 'log.copied' : 'log.copyFailed');
+  logStatus(result?.ok ? 'log.copied' : 'log.copyFailed');
 };
 $('clearLog').onclick = () => {
   logLines.length = 0;
@@ -649,9 +717,12 @@ async function startup() {
   const result = await call('startup');
   catalog = result?.locales;
   appVersion = result?.version || appVersion;
+  showInstalledSize = result?.showInstalledSize === true;
   applyLanguage(result?.settings?.language || 'en');
   if (result?.settings) applySettings(result.settings);
+  appendLog(result?.startupLog);
   if (result?.appUpdate && appUpdate.state === 'idle') receive(result.appUpdate);
+  if (result?.engineUpdate && engineUpdate.state === 'idle') receive(result.engineUpdate);
   if (result?.downloads) receive({type: 'downloads', items: result.downloads});
   if (!result?.pending) finishStartup(result?.message);
 }

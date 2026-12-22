@@ -1,7 +1,7 @@
 {
   "name": "fast-video-downloader",
   "productName": "FAST Video Downloader",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "FAST Video Downloader by FAST Technologies",
   "author": "FAST Technologies",
   "main": "windows/main.js",

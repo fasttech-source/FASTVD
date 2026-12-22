@@ -259,12 +259,12 @@ progress {
 .statusHeader h2 {
   margin: 0;
 }
-.clearHistory {
+.danger {
   color: #861d2f;
   background: #fff3f4;
   border-color: #e5bdc4;
 }
-.clearHistory:hover:not(:disabled) {
+.danger:hover:not(:disabled) {
   background: #ffe5e9;
   border-color: #b9707e;
 }
@@ -390,9 +390,34 @@ footer sup {
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
-#appUpdateProgress {
+.updateProgress {
+  display: grid;
+  gap: 5px;
+  width: min(100%, 340px);
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--field);
   font-variant-numeric: tabular-nums;
+}
+.updatePhase {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+.updateProgress .progressRow,
+.updateTransfer {
   direction: ltr;
+}
+.updateProgress progress {
+  height: 6px;
+}
+.updateProgress .progressPercent {
+  font-size: 11px;
+}
+.updateTransfer {
+  color: var(--muted);
+  font-size: 10px;
 }
 .updateNotice {
   margin: 0;
@@ -473,6 +498,19 @@ dialog::backdrop {
 }
 .setting {
   margin-top: 18px;
+}
+.storageSetting {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+#installedSize {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+#logDetails {
+  margin-top: 8px;
 }
 .logHeader {
   display: flex;

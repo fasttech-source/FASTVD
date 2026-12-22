@@ -1,4 +1,4 @@
-# FAST Video Downloader 2.0.0
+# FAST Video Downloader 2.0.1
 
 A shared interface with native Windows and Android hosts. Both hosts run yt-dlp
 and FFmpeg locally. The Browse tab starts at Google and can send the current
@@ -14,11 +14,12 @@ Install Node.js 22 or newer and NSIS 3. From this directory in PowerShell, run:
 
 The script fetches yt-dlp, FFmpeg/FFprobe, and Deno from their release sources
 when missing. It installs the pinned JavaScript dependencies, packages Electron,
-and writes the unsigned installer to `dist\FAST Video Downloader 2.0.0.exe`.
+and writes the unsigned installer to `dist\FAST Video Downloader 2.0.1.exe`.
 The installer requests administrator access and installs for all users under
 `C:\Program Files\FAST Technologies\FAST Video Downloader` by default.
 It creates a shortcut under **Start → FAST Technologies**, an Installed Apps
-entry, and an optional desktop shortcut.
+entry with its estimated size, and an optional desktop shortcut. The app also
+shows its installation size in Settings.
 Launching FAST again brings the existing app window forward.
 
 For development, run `npm ci` and then `npm start`. Set the default folder
@@ -61,9 +62,9 @@ the upstream release checksum and update both the release and checksum in
 
 Version 2 checks the latest stable release in `fasttech-source/FASTVD` at
 startup. Attach the Windows x64 installer and Android APK to a stable GitHub
-Release with a tag such as `v2.0.0`. The updater checks the GitHub asset size
-and SHA-256 digest. Name the assets `FAST-Video-Downloader-2.0.0.exe` and
-`FAST-Video-Downloader-2.0.0.apk`, with the release version in both names.
+Release with a tag such as `v2.0.1`. The updater checks the GitHub asset size
+and SHA-256 digest. Name the assets `FAST-Video-Downloader-2.0.1.exe` and
+`FAST-Video-Downloader-2.0.1.apk`, with the release version in both names.
 
 Build the Android APK with `:app:assembleRelease` and sign the unsigned
 output with `apksigner`. Keep the private version 2 signing key outside the
@@ -80,8 +81,9 @@ translation is unavailable.
 
 - Choose MP4 video, Video (original format), or MP3 audio. For video, choose Auto or a
   maximum height. Direct media streams can be selected when the site omits the
-  resolution. Quality checks use the first item from a playlist and show
-  **Try again** after 15 seconds while the check continues for up to 45 seconds.
+  resolution. Quality checks use the first item from a playlist. Format,
+  video quality, and **Start download** are disabled during the check, which
+  times out after 45 seconds.
   A single-video download can reuse the link information from a recent check.
   Progress includes separate video and audio streams and reaches 100%
   once the output is saved. **Open file** opens the most recently saved media
@@ -109,14 +111,15 @@ translation is unavailable.
   and pages with mixed content can still appear. The switch can be changed from
   Settings and affects subsequent download jobs.
 - FAST checks for upstream yt-dlp updates at startup and shows available updates
-  below the version footer. Source site changes can
-  still affect quality detection or media availability.
+  below the version footer. App and engine updates show a progress bar, the
+  transferred size, and download speed. Success messages clear after five seconds.
+  Source site changes can still affect quality detection or media availability.
 - The bundled Aparat extractor reads title and format data from Aparat's
   public video metadata and honors the site's download setting.
-- **Log** in Settings shows quality checks, download steps, warnings, and
-  errors from the current app session. **Clear log** empties it. **Copy log**
-  copies the displayed entries. The log shows only the origin of a URL and
-  masks home-folder account names.
+- **Enable logs** in Settings starts recording quality checks, download steps,
+  warnings, and errors for the current session. It defaults to off.
+  **Clear log** empties the entries and **Copy log** copies them. The log shows
+  only the origin of a URL and masks home-folder account names.
 
 ## Upstream components
 

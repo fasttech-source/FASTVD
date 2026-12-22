@@ -7,6 +7,7 @@ const {spawn} = require('node:child_process');
 const path = require('node:path');
 
 const repository = 'fasttech-source/FASTVD';
+const engineRepository = 'yt-dlp/yt-dlp';
 const fifteenDays = 15 * 24 * 60 * 60 * 1000;
 const downloadHosts = new Set(['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
 
@@ -35,15 +36,27 @@ async function latestRelease(repo) {
   return response.json();
 }
 
-function selectInstaller(release, current, extension) {
+function selectAsset(release, repo, filename) {
   const version = versionOf(release?.tag_name);
-  if (!version || release.prerelease || release.draft || !newerVersion(version, current)) return null;
-  const filename = 'FAST-Video-Downloader-' + version + '.' + extension;
+  if (!version || release.prerelease || release.draft) return null;
   const asset = release.assets?.find(item => item.name === filename);
   if (!asset || !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > 2_147_483_648
       || !/^sha256:[\da-f]{64}$/i.test(asset.digest || '')) return null;
-  const expected = 'https://github.com/' + repository + '/releases/download/' + release.tag_name + '/' + filename;
-  if (asset.browser_download_url !== expected) return null;
+  const url = 'https://github.com/' + repo + '/releases/download/' + release.tag_name + '/' + filename;
+  if (asset.browser_download_url !== url) return null;
+  return {version, size: asset.size, url, digest: asset.digest.slice(7).toLowerCase()};
+}
+
+function selectEngineRelease(release, current) {
+  if (!newerVersion(release?.tag_name, current)) return null;
+  return selectAsset(release, engineRepository, 'yt-dlp.exe');
+}
+
+function selectInstaller(release, current, extension) {
+  const version = versionOf(release?.tag_name);
+  if (!newerVersion(version, current)) return null;
+  const asset = selectAsset(release, repository, 'FAST-Video-Downloader-' + version + '.' + extension);
+  if (!asset) return null;
 
   const body = typeof release.body === 'string' ? release.body : '';
   let notes = {};
@@ -57,7 +70,7 @@ function selectInstaller(release, current, extension) {
     } catch {}
   }
   notes.en ||= body.replace(/<!--[\s\S]*?-->/g, '').trim().slice(0, 3000);
-  return {version, size: asset.size, url: expected, digest: asset.digest.slice(7).toLowerCase(), notes};
+  return {...asset, notes};
 }
 
 async function openReleaseDownload(url, signal) {
@@ -88,7 +101,7 @@ async function matchesFile(filename, release) {
   }
 }
 
-async function fetchInstaller(release, filename, progress) {
+async function downloadReleaseAsset(release, filename, progress) {
   const partial = filename + '.part';
   const abort = new AbortController();
   let timeout;
@@ -98,11 +111,13 @@ async function fetchInstaller(release, filename, progress) {
   };
   watch();
   try {
+    progress(0, 0);
     const response = await openReleaseDownload(release.url, abort.signal);
     const file = await fs.open(partial, 'w');
     const hash = createHash('sha256');
-    const start = Date.now();
-    let last = 0;
+    let last = performance.now();
+    let lastBytes = 0;
+    let speed = 0;
     let bytes = 0;
     try {
       for await (const chunk of response.body) {
@@ -111,16 +126,19 @@ async function fetchInstaller(release, filename, progress) {
         if (bytes > release.size) throw new Error('update.invalidFile');
         hash.update(chunk);
         await file.writeFile(chunk);
-        const now = Date.now();
+        const now = performance.now();
         if (now - last >= 250) {
+          speed = Math.round(1000 * (bytes - lastBytes) / (now - last));
+          lastBytes = bytes;
           last = now;
-          progress(bytes, Math.round(1000 * bytes / Math.max(1, now - start)));
+          progress(bytes, speed);
         }
       }
     } finally {
       await file.close();
     }
     if (bytes !== release.size || hash.digest('hex') !== release.digest) throw new Error('update.invalidFile');
+    if (bytes !== lastBytes) progress(bytes, speed || Math.round(1000 * bytes / Math.max(1, performance.now() - last)));
     await fs.rename(partial, filename);
   } finally {
     clearTimeout(timeout);
@@ -201,10 +219,10 @@ class AppUpdater {
     this.show('preparing');
     try {
       await fs.mkdir(this.folder, {recursive: true});
-      await fetchInstaller(this.release, this.filename(), (bytes, speed) => {
+      await downloadReleaseAsset(this.release, this.filename(), (bytes, speed) => {
         this.show('downloading', {bytes, speed, total: this.release.size});
       });
-      this.show('ready');
+      this.show('ready', {completedAt: Date.now()});
     } catch (error) {
       this.log('App update download failed: ' + error.message);
       this.show('available', {message: error.message === 'update.invalidFile' ? error.message : 'update.downloadFailed'});
@@ -229,4 +247,4 @@ class AppUpdater {
   }
 }
 
-module.exports = {AppUpdater, latestRelease, newerVersion, selectInstaller, fifteenDays};
+module.exports = {AppUpdater, latestRelease, newerVersion, selectInstaller, selectEngineRelease, downloadReleaseAsset, fifteenDays};
