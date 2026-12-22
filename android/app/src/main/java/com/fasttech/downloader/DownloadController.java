@@ -448,6 +448,7 @@ final class DownloadController {
                 if (updating || engineUpdate != previous) return;
                 engineRelease = release;
                 engineStatus("available", "");
+                if (BundledYtDlp.hasPartial(context, release)) updateEngine(AppUpdates.get(context).installing());
             });
         } catch (Exception error) {
             diagnosticFailure("Download engine update check failed", error);
@@ -462,6 +463,7 @@ final class DownloadController {
             return;
         }
         updating = true;
+        UpdateService.begin(context);
         engineStatus("downloading", "", 0, release.size(), 0);
         worker.execute(() -> {
             try {
@@ -472,8 +474,16 @@ final class DownloadController {
             } catch (Exception error) {
                 diagnosticFailure("Engine update failed", error);
                 main.post(() -> finishEngineUpdate(false));
+            } finally {
+                UpdateService.end();
             }
         });
+    }
+
+    void resumePendingEngine() {
+        if (engineRelease != null && BundledYtDlp.hasPartial(context, engineRelease)) {
+            updateEngine(AppUpdates.get(context).installing());
+        }
     }
 
     private void finishEngineUpdate(boolean success) {

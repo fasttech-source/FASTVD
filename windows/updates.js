@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const {createHash} = require('node:crypto');
 const {spawn} = require('node:child_process');
 const path = require('node:path');
+const {setTimeout: delay} = require('node:timers/promises');
 
 const repository = 'fasttech-source/FASTVD';
 const engineRepository = 'yt-dlp/yt-dlp';
@@ -73,19 +74,25 @@ function selectInstaller(release, current, extension) {
   return {...asset, notes};
 }
 
-async function openReleaseDownload(url, signal) {
+async function openReleaseDownload(url, signal, offset) {
   for (let redirects = 0; redirects < 6; redirects++) {
     const destination = new URL(url);
     if (destination.protocol !== 'https:' || !downloadHosts.has(destination.hostname)
         || destination.username || destination.password) throw new Error('Unexpected installer download host');
-    const response = await fetch(destination, {redirect: 'manual', signal});
+    const headers = {'Accept-Encoding': 'identity'};
+    if (offset) headers.Range = 'bytes=' + offset + '-';
+    const response = await fetch(destination, {redirect: 'manual', signal, headers});
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get('location');
       await response.body?.cancel();
       if (!location) break;
       url = new URL(location, destination).href;
     } else if (response.ok && response.body) return response;
-    else throw new Error('Installer download returned HTTP ' + response.status);
+    else {
+      await response.body?.cancel();
+      throw Object.assign(new Error('Update download returned HTTP ' + response.status),
+        {retryable: response.status >= 500 || response.status === 429});
+    }
   }
   throw new Error('Too many installer download redirects');
 }
@@ -101,8 +108,13 @@ async function matchesFile(filename, release) {
   }
 }
 
-async function downloadReleaseAsset(release, filename, progress) {
-  const partial = filename + '.part';
+const partialPath = (release, filename) => filename + '.' + release.digest + '.part';
+
+async function hasPartialUpdate(release, filename) {
+  return fs.stat(partialPath(release, filename)).then(stat => stat.isFile(), () => false);
+}
+
+async function transferPartial(release, partial, offset, progress) {
   const abort = new AbortController();
   let timeout;
   const watch = () => {
@@ -111,20 +123,25 @@ async function downloadReleaseAsset(release, filename, progress) {
   };
   watch();
   try {
-    progress(0, 0);
-    const response = await openReleaseDownload(release.url, abort.signal);
-    const file = await fs.open(partial, 'w');
-    const hash = createHash('sha256');
+    const response = await openReleaseDownload(release.url, abort.signal, offset);
+    const append = response.status === 206;
+    const range = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(response.headers.get('content-range') || '');
+    if ((response.status !== 200 && !append) ||
+        (append && (!range || Number(range[1]) !== offset || Number(range[2]) < offset ||
+          Number(range[2]) >= release.size || Number(range[3]) !== release.size))) {
+      throw new Error('update.invalidFile');
+    }
+    let bytes = append ? offset : 0;
     let last = performance.now();
-    let lastBytes = 0;
+    let lastBytes = bytes;
     let speed = 0;
-    let bytes = 0;
+    progress(bytes, 0);
+    const file = await fs.open(partial, append ? 'a' : 'w');
     try {
       for await (const chunk of response.body) {
         watch();
         bytes += chunk.byteLength;
         if (bytes > release.size) throw new Error('update.invalidFile');
-        hash.update(chunk);
         await file.writeFile(chunk);
         const now = performance.now();
         if (now - last >= 250) {
@@ -134,15 +151,32 @@ async function downloadReleaseAsset(release, filename, progress) {
           progress(bytes, speed);
         }
       }
-    } finally {
-      await file.close();
-    }
-    if (bytes !== release.size || hash.digest('hex') !== release.digest) throw new Error('update.invalidFile');
-    if (bytes !== lastBytes) progress(bytes, speed || Math.round(1000 * bytes / Math.max(1, performance.now() - last)));
-    await fs.rename(partial, filename);
+    } finally { await file.close(); }
+    if (bytes !== release.size) throw Object.assign(new Error('Update transfer interrupted'), {retryable: true});
+    if (bytes !== lastBytes) progress(bytes, speed || Math.round(1000 * (bytes - lastBytes) / Math.max(1, performance.now() - last)));
   } finally {
+    abort.abort();
     clearTimeout(timeout);
-    await fs.rm(partial, {force: true}).catch(() => {});
+  }
+}
+
+async function downloadReleaseAsset(release, filename, progress) {
+  const partial = partialPath(release, filename);
+  await fs.appendFile(partial, '');
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const {size} = await fs.stat(partial);
+      if (size > release.size) throw new Error('update.invalidFile');
+      progress(size, 0);
+      if (size < release.size) await transferPartial(release, partial, size, progress);
+      if (!await matchesFile(partial, release)) throw new Error('update.invalidFile');
+      await fs.rename(partial, filename);
+      return;
+    } catch (error) {
+      if (error.message === 'update.invalidFile') await fs.rm(partial, {force: true});
+      if (attempt >= 2 || !(error.retryable || error.name === 'AbortError' || error instanceof TypeError)) throw error;
+      await delay(2000 * (attempt + 1));
+    }
   }
 }
 
@@ -203,6 +237,7 @@ class AppUpdater {
       this.release = selectInstaller(await latestRelease(repository), this.version, 'exe');
       if (!this.release || snoozedUntil > Date.now()) return;
       this.show(await matchesFile(this.filename(), this.release) ? 'ready' : 'available');
+      if (this.state === 'available' && await hasPartialUpdate(this.release, this.filename())) void this.download();
     } catch (error) {
       this.log('App update check failed: ' + error.message);
     }
@@ -247,4 +282,4 @@ class AppUpdater {
   }
 }
 
-module.exports = {AppUpdater, latestRelease, newerVersion, selectInstaller, selectEngineRelease, downloadReleaseAsset, fifteenDays};
+module.exports = {AppUpdater, latestRelease, newerVersion, selectInstaller, selectEngineRelease, downloadReleaseAsset, hasPartialUpdate, fifteenDays};

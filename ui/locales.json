@@ -1,7 +1,7 @@
 {
   "messages": {
     "en": {
-      "update.available": "Newer version is available, download",
+      "update.available": "Newer version is available. Download Now!",
       "update.title": "App update",
       "update.version": "Version {version}",
       "update.size": "Download size {size}",
@@ -205,7 +205,7 @@
       "time.list.three": "{first}, {second} and {third}"
     },
     "fr-FR": {
-      "update.available": "Une nouvelle version est disponible. Télécharger",
+      "update.available": "Une nouvelle version est disponible. Téléchargez-la maintenant !",
       "update.title": "Mise à jour de l’application",
       "update.version": "Version {version}",
       "update.size": "Taille du téléchargement {size}",
@@ -409,7 +409,7 @@
       "time.list.three": "{first}, {second} et {third}"
     },
     "es-ES": {
-      "update.available": "Hay una versión nueva disponible. Descargar",
+      "update.available": "Hay una versión nueva disponible. ¡Descárgala ahora!",
       "update.title": "Actualización de la aplicación",
       "update.version": "Versión {version}",
       "update.size": "Tamaño de la descarga {size}",
@@ -613,7 +613,7 @@
       "time.list.three": "{first}, {second} y {third}"
     },
     "ru-RU": {
-      "update.available": "Доступна новая версия. Скачать",
+      "update.available": "Доступна новая версия. Скачайте сейчас!",
       "update.title": "Обновление приложения",
       "update.version": "Версия {version}",
       "update.size": "Размер загрузки {size}",
@@ -817,7 +817,7 @@
       "time.list.three": "{first}, {second} и {third}"
     },
     "zh-Hans": {
-      "update.available": "有新版本可用，点击下载",
+      "update.available": "有新版本可用。立即下载！",
       "update.title": "应用更新",
       "update.version": "版本 {version}",
       "update.size": "下载大小 {size}",
@@ -1021,7 +1021,7 @@
       "time.list.three": "{first}{second}{third}"
     },
     "fa-AF": {
-      "update.available": "نسخهٔ جدید موجود است، دانلود کنید",
+      "update.available": "نسخهٔ جدید موجود است. همین حالا دانلود کنید!",
       "update.title": "آپدیت برنامه",
       "update.version": "نسخهٔ {version}",
       "update.size": "حجم دانلود {size}",
@@ -1225,7 +1225,7 @@
       "time.list.three": "{first}، {second} و {third}"
     },
     "ps-AF": {
-      "update.available": "نوې نسخه شته، ښکته یې کړئ",
+      "update.available": "نوې نسخه شته. همدا اوس یې ښکته کړئ!",
       "update.title": "د اپلیکیشن اوسمهالول",
       "update.version": "نسخه {version}",
       "update.size": "د ښکته کېدونکي فایل اندازه {size}",

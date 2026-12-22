@@ -54,6 +54,7 @@ final class AppUpdates {
     private final Context context;
     private final SharedPreferences prefs;
     private final File directory;
+    private final File partialDirectory;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Set<Consumer<JSONObject>> listeners = new CopyOnWriteArraySet<>();
     private final String version;
@@ -72,6 +73,7 @@ final class AppUpdates {
         this.context = context;
         prefs = context.getSharedPreferences("fast", Context.MODE_PRIVATE);
         directory = new File(context.getCacheDir(), "app-updates");
+        partialDirectory = new File(context.getFilesDir(), "app-update-parts");
         try {
             PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
             version = info.versionName;
@@ -144,19 +146,24 @@ final class AppUpdates {
         return connection;
     }
 
-    private static HttpURLConnection openInstaller(String address) throws IOException {
+    private static HttpURLConnection openInstaller(String address, long offset) throws IOException {
         URL url = new URL(address);
         for (int i = 0; i < 6; i++) {
             if (!"https".equals(url.getProtocol()) || !DOWNLOAD_HOSTS.contains(url.getHost()) || url.getUserInfo() != null) {
                 throw new IOException("Unexpected installer download host");
             }
             HttpURLConnection request = connection(url);
-            int status = request.getResponseCode();
-            if (status == 200) return request;
+            request.setRequestProperty("Accept-Encoding", "identity");
+            if (offset > 0) request.setRequestProperty("Range", "bytes=" + offset + "-");
+            int status;
+            try { status = request.getResponseCode(); }
+            catch (IOException error) { request.disconnect(); throw error; }
+            if (status == 200 || status == 206) return request;
             String location = request.getHeaderField("Location");
             request.disconnect();
             if (!Arrays.asList(301, 302, 303, 307, 308).contains(status) || location == null) {
-                throw new IOException("Installer download returned HTTP " + status);
+                if (status >= 500 || status == 429) throw new InterruptedTransfer("Update download returned HTTP " + status);
+                throw new IOException("Update download returned HTTP " + status);
             }
             url = new URL(url, location);
         }
@@ -211,16 +218,19 @@ final class AppUpdates {
         if (checking || Arrays.asList("preparing", "downloading", "installing").contains(state)) return;
         checking = true;
         worker.execute(() -> {
+            boolean resume = false;
             try {
                 release = select(latestRelease(REPO));
                 if (release != null && prefs.getLong("updateSnoozedUntil", 0) <= System.currentTimeMillis()) {
                     show(matches(installer(release), release) ? "ready" : "available", "");
+                    resume = "available".equals(state) && partial(release).isFile();
                 } else show("idle", "");
             } catch (Exception error) {
                 DownloadController.get(context).diagnosticFailure("App update check failed", error);
             } finally {
                 synchronized (this) { checking = false; }
             }
+            if (resume) new android.os.Handler(android.os.Looper.getMainLooper()).post(this::download);
         });
     }
 
@@ -232,6 +242,14 @@ final class AppUpdates {
 
     private File installer(Release candidate) {
         return new File(directory, "FAST-Video-Downloader-" + candidate.asset.version + ".apk");
+    }
+
+    private File partial(Release candidate) {
+        return new File(partialDirectory, candidate.asset.digest + ".part");
+    }
+
+    synchronized void resumePending() {
+        if ("available".equals(state) && release != null && partial(release).isFile()) download();
     }
 
     private static String hex(byte[] bytes) {
@@ -262,25 +280,66 @@ final class AppUpdates {
         Release candidate = release;
         if (checking || !"available".equals(state) || candidate == null) return;
         show("preparing", "");
-        worker.execute(() -> transfer(candidate));
+        UpdateService.begin(context);
+        worker.execute(() -> {
+            try { transfer(candidate); }
+            finally { UpdateService.end(); }
+        });
+    }
+
+    private static final Pattern RANGE = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)");
+
+    private static final class InterruptedTransfer extends IOException {
+        InterruptedTransfer(String message) { super(message); }
     }
 
     static void downloadAsset(Asset asset, File staged, Progress progress) throws Exception {
-        progress.report(0, 0);
-        HttpURLConnection request = openInstaller(asset.url);
+        if (!staged.exists() && !staged.createNewFile()) throw new IOException("Could not save update checkpoint");
+        for (int attempt = 0; ; attempt++) {
+            try {
+                long offset = staged.length();
+                if (offset > asset.size) throw new IOException("update.invalidFile");
+                progress.report(offset, 0);
+                if (offset < asset.size) transferPartial(asset, staged, offset, progress);
+                MessageDigest hash = MessageDigest.getInstance("SHA-256");
+                try (InputStream input = Files.newInputStream(staged.toPath())) {
+                    byte[] buffer = new byte[65536];
+                    for (int amount; (amount = input.read(buffer)) != -1;) hash.update(buffer, 0, amount);
+                }
+                if (!hex(hash.digest()).equals(asset.digest)) throw new IOException("update.invalidFile");
+                return;
+            } catch (IOException error) {
+                if ("update.invalidFile".equals(error.getMessage())) Files.deleteIfExists(staged.toPath());
+                boolean retryable = error instanceof InterruptedTransfer || error instanceof java.net.SocketException
+                    || error instanceof java.net.SocketTimeoutException || error instanceof java.net.UnknownHostException
+                    || error instanceof java.io.EOFException || error instanceof java.net.ProtocolException;
+                if (attempt >= 2 || !retryable) throw error;
+                Thread.sleep(2000L * (attempt + 1));
+            }
+        }
+    }
+
+    private static void transferPartial(Asset asset, File staged, long offset, Progress progress) throws IOException {
+        HttpURLConnection request = openInstaller(asset.url, offset);
         try {
-            MessageDigest hash = MessageDigest.getInstance("SHA-256");
+            boolean append = request.getResponseCode() == 206;
+            String header = request.getHeaderField("Content-Range");
+            Matcher range = RANGE.matcher(header == null ? "" : header);
+            if (append && (!range.matches() || !range.group(1).equals(Long.toString(offset))
+                || !range.group(3).equals(Long.toString(asset.size))
+                || range.group(2).length() > 10 || Long.parseLong(range.group(2)) < offset
+                || Long.parseLong(range.group(2)) >= asset.size)) throw new IOException("update.invalidFile");
+            long bytes = append ? offset : 0;
             long last = android.os.SystemClock.elapsedRealtime();
-            long lastBytes = 0;
+            long lastBytes = bytes;
             long speed = 0;
-            long bytes = 0;
-            try (InputStream input = request.getInputStream(); FileOutputStream output = new FileOutputStream(staged)) {
+            progress.report(bytes, 0);
+            try (InputStream input = request.getInputStream(); FileOutputStream output = new FileOutputStream(staged, append)) {
                 byte[] buffer = new byte[65536];
                 for (int amount; (amount = input.read(buffer)) != -1;) {
                     bytes += amount;
                     if (bytes > asset.size) throw new IOException("update.invalidFile");
                     output.write(buffer, 0, amount);
-                    hash.update(buffer, 0, amount);
                     long now = android.os.SystemClock.elapsedRealtime();
                     if (now - last >= 250) {
                         speed = 1000 * (bytes - lastBytes) / (now - last);
@@ -290,21 +349,20 @@ final class AppUpdates {
                     }
                 }
             }
-            if (bytes != asset.size || !hex(hash.digest()).equals(asset.digest)) throw new IOException("update.invalidFile");
+            if (bytes != asset.size) throw new InterruptedTransfer("Update transfer interrupted");
             if (bytes != lastBytes) {
                 long elapsed = Math.max(1, android.os.SystemClock.elapsedRealtime() - last);
-                progress.report(bytes, speed > 0 ? speed : 1000 * bytes / elapsed);
+                progress.report(bytes, speed > 0 ? speed : 1000 * (bytes - lastBytes) / elapsed);
             }
-        } finally {
-            request.disconnect();
-        }
+        } finally { request.disconnect(); }
     }
 
     private void transfer(Release candidate) {
         Asset asset = candidate.asset;
-        File staged = new File(directory, asset.version + ".part");
+        File staged = partial(candidate);
         try {
             Files.createDirectories(directory.toPath());
+            Files.createDirectories(partialDirectory.toPath());
             downloadAsset(asset, staged, (bytes, speed) -> show("downloading", "", bytes, asset.size, speed));
             File target = installer(candidate);
             Files.move(staged.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -316,8 +374,6 @@ final class AppUpdates {
         } catch (Exception error) {
             DownloadController.get(context).diagnosticFailure("App update download failed", error);
             show("available", "update.invalidFile".equals(error.getMessage()) ? "update.invalidFile" : "update.downloadFailed");
-        } finally {
-            staged.delete();
         }
     }
 

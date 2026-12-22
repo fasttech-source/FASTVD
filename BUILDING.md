@@ -1,4 +1,4 @@
-# FAST Video Downloader 2.0.2
+# FAST Video Downloader 2.0.3
 
 A shared interface with native Windows and Android hosts. Both hosts run yt-dlp
 and FFmpeg locally. The Browse tab starts at Google and can send the current
@@ -14,7 +14,7 @@ Install Node.js 22 or newer and NSIS 3. From this directory in PowerShell, run:
 
 The script fetches yt-dlp, FFmpeg/FFprobe, and Deno from their release sources
 when missing. It installs the pinned JavaScript dependencies, packages Electron,
-and writes the unsigned installer to `dist\FAST Video Downloader 2.0.2.exe`.
+and writes the unsigned installer to `dist\FAST Video Downloader 2.0.3.exe`.
 The installer requests administrator access and installs for all users under
 `C:\Program Files\FAST Technologies\FAST Video Downloader` by default.
 It creates a shortcut under **Start → FAST Technologies**, an Installed Apps
@@ -63,9 +63,9 @@ the upstream release checksum and update both the release and checksum in
 
 Version 2 checks the latest stable release in `fasttech-source/FASTVD` at
 startup. Attach the Windows x64 installer and Android APK to a stable GitHub
-Release with a tag such as `v2.0.2`. The updater checks the GitHub asset size
-and SHA-256 digest. Name the assets `FAST-Video-Downloader-2.0.2.exe` and
-`FAST-Video-Downloader-2.0.2.apk`, with the release version in both names.
+Release with a tag such as `v2.0.3`. The updater checks the GitHub asset size
+and SHA-256 digest. Name the assets `FAST-Video-Downloader-2.0.3.exe` and
+`FAST-Video-Downloader-2.0.3.apk`, with the release version in both names.
 
 Build the Android APK with `:app:assembleRelease` and sign the unsigned
 output with `apksigner`. Keep the private version 2 signing key outside the
@@ -113,7 +113,9 @@ translation is unavailable.
   Settings and affects subsequent download jobs.
 - FAST checks for upstream yt-dlp updates at startup and shows available updates
   below the version footer. App and engine updates show a progress bar, the
-  transferred size, and download speed. Success messages clear after five seconds.
+  transferred size, and download speed. Success messages clear after five seconds. Started updates resume from saved
+  bytes on reopening when the server supports ranges. Android uses a foreground
+  service for update downloads while the screen is locked.
   Source site changes can still affect quality detection or media availability.
 - The bundled Aparat extractor reads title and format data from Aparat's
   public video metadata and honors the site's download setting.

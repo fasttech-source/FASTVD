@@ -4,7 +4,7 @@ Unicode True
 !include "FileFunc.nsh"
 
 !define APP_NAME "FAST Video Downloader"
-!define APP_VERSION "2.0.2"
+!define APP_VERSION "2.0.3"
 !define SHELL_ICON "${APP_NAME}.ico"
 !define START_SHORTCUT "$SMPROGRAMS\FAST Technologies\${APP_NAME}.lnk"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\FASTVideoDownloader"

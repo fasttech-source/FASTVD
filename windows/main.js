@@ -9,7 +9,7 @@ const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {TransferProgress, planTemplate, progressTemplate, fileTemplate} = require('./progress');
 const {accessFailure, networkFailure, retryDelay} = require('./recovery');
-const {AppUpdater, latestRelease, selectEngineRelease, downloadReleaseAsset, fifteenDays} = require('./updates');
+const {AppUpdater, latestRelease, selectEngineRelease, downloadReleaseAsset, hasPartialUpdate, fifteenDays} = require('./updates');
 const locales = require('../ui/locales.json');
 const execFileAsync = promisify(execFile);
 
@@ -82,10 +82,35 @@ async function checkEngineUpdate() {
       latestRelease('yt-dlp/yt-dlp'),
     ]);
     engineRelease = selectEngineRelease(release, stdout.trim());
-    if (engineRelease) engineStatus('available');
+    if (engineRelease) {
+      engineStatus('available');
+      if (await hasPartialUpdate(engineRelease, updatePath)) void updateEngine();
+    }
   } catch (error) {
     diagnostic('Download engine update check failed: ' + error.message);
   }
+}
+
+async function updateEngine() {
+  const release = engineRelease;
+  if (!win || !release || updating) return;
+  if (hasJobs() || inspection || appUpdater?.state === 'installing') {
+    engineStatus('available', {message: 'error.busy'});
+    return;
+  }
+  updating = true;
+  engineStatus('downloading', {total: release.size});
+  try {
+    await fs.promises.mkdir(path.dirname(updatePath), {recursive: true});
+    await downloadReleaseAsset(release, updatePath, (bytes, speed) => {
+      engineStatus('downloading', {bytes, speed, total: release.size});
+    });
+    engineRelease = null;
+    engineStatus('updated', {completedAt: Date.now()});
+  } catch (error) {
+    diagnostic('Download engine update failed: ' + error.message);
+    engineStatus('available', {message: 'engine.failed'});
+  } finally { recentQuality = null; updating = false; }
 }
 
 app.on('second-instance', () => {
@@ -895,28 +920,7 @@ ipcMain.handle('fast:call', async (event, action, data = {}) => {
         cancelInspection();
         if (await appUpdater.install(app.getPath('exe'))) app.quit();
         break;
-      case 'updateEngine': {
-        const release = engineRelease;
-        if (!win || !release || updating) break;
-        if (hasJobs() || inspection || appUpdater?.state === 'installing') {
-          engineStatus('available', {message: 'error.busy'});
-          break;
-        }
-        updating = true;
-        engineStatus('downloading', {total: release.size});
-        try {
-          await fs.promises.mkdir(path.dirname(updatePath), {recursive: true});
-          await downloadReleaseAsset(release, updatePath, (bytes, speed) => {
-            engineStatus('downloading', {bytes, speed, total: release.size});
-          });
-          engineRelease = null;
-          engineStatus('updated', {completedAt: Date.now()});
-        } catch (error) {
-          diagnostic('Download engine update failed: ' + error.message);
-          engineStatus('available', {message: 'engine.failed'});
-        } finally { recentQuality = null; updating = false; }
-        break;
-      }
+      case 'updateEngine': await updateEngine(); break;
       case 'openFile': {
         const current = downloads.get(data.id);
         if (!canOpenFile(current?.lastFile)) {

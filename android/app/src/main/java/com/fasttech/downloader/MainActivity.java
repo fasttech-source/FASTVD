@@ -196,6 +196,12 @@ public final class MainActivity extends Activity {
         downloads.setVisible(true);
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        appUpdates.resumePending();
+        downloads.resumePendingEngine();
+    }
+
     @Override protected void onStop() {
         super.onStop();
         if (!isChangingConfigurations()) {
@@ -581,7 +587,7 @@ public final class MainActivity extends Activity {
                         if (!closed) downloads.updateEngine(appUpdates.installing());
                     }); break;
                     case "snoozeUpdate": appUpdates.snooze(); break;
-                    case "downloadAppUpdate": appUpdates.download(); break;
+                    case "downloadAppUpdate": runOnUiThread(appUpdates::download); break;
                     case "installAppUpdate": runOnUiThread(MainActivity.this::installAppUpdate); break;
                     case "openFile": runOnUiThread(() -> openFile(data.optString("id"))); break;
                     case "openFolder": runOnUiThread(MainActivity.this::openDownloadFolder); break;

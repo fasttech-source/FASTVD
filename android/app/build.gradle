@@ -6,8 +6,8 @@ android {
         applicationId 'com.fasttech.downloader'
         minSdk 29
         targetSdk 34
-        versionCode 22
-        versionName '2.0.2'
+        versionCode 23
+        versionName '2.0.3'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
     }
     sourceSets.main.assets.srcDirs = ['../../ui', '../../engine-plugins']
